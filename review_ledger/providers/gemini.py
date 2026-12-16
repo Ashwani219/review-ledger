@@ -36,6 +36,7 @@ IDLE_TIMEOUT: float = 240.0     # Streamed answers: max silence between chunks
 TOTAL_TIMEOUT: float = 1200.0   # Streamed answers: max wall time for one answer
 ANSWER_TIMEOUT: float = 600.0   # One-piece answers (default): max wait for the whole answer
 PROBE_MAX_MODELS: int = 8
+MAX_MODEL_PAGES = 10
 PROBE_TIMEOUT: float = 120.0
 LIST_TIMEOUT: float = 60.0
 
@@ -306,7 +307,8 @@ def merge_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
             if not isinstance(cand, dict):
                 continue
             had_candidate = True
-            finish = cand.get("finishReason", finish)
+            if cand.get("finishReason") is not None:
+                finish = cand["finishReason"]
             grounding = cand.get("groundingMetadata", grounding)
             url_context = cand.get("urlContextMetadata", url_context)
             content = cand.get("content")
@@ -525,18 +527,27 @@ class GeminiProvider:
         """List accessible Gemini models and send each candidate a plain and code-execution probe."""
         wanted = [_validate_model(m) for m in (meta.get("attach") or [])]
         sleep_fn = sleep or time.sleep
-        listing = call_with_retry(
-            lambda eff: call("GET", f"{self.api_base}/models?pageSize=1000", api_key, timeout=eff),
-            log,
-            sleep=sleep_fn,
-            deadline=deadline,
-            timeout=LIST_TIMEOUT,
-        )
-        models = [
-            m
-            for m in (listing.get("models") or [])
-            if isinstance(m, dict) and "generateContent" in (m.get("supportedGenerationMethods") or [])
-        ]
+        models = []
+        params = {"pageSize": "1000"}
+        for _ in range(MAX_MODEL_PAGES):
+            url = f"{self.api_base}/models?{urllib.parse.urlencode(params)}"
+            listing = call_with_retry(
+                lambda eff, url=url: call("GET", url, api_key, timeout=eff),
+                log,
+                sleep=sleep_fn,
+                deadline=deadline,
+                timeout=LIST_TIMEOUT,
+            )
+            models.extend(
+                m for m in (listing.get("models") or [])
+                if isinstance(m, dict) and "generateContent" in (m.get("supportedGenerationMethods") or [])
+            )
+            token = listing.get("nextPageToken")
+            if not token:
+                break
+            params["pageToken"] = token
+        else:
+            raise ApiError(0, "Gemini model listing exceeded the page limit")
         names = [str(m.get("name", "")).removeprefix("models/") for m in models]
         gem = [
             n

@@ -387,6 +387,27 @@ class QueueTests(unittest.TestCase):
             gemini.call_stream("https://x/m:streamGenerateContent", "k", {})
         self.assertEqual(cm.exception.status, 0)
 
+    def test_null_finish_reason_after_stop(self) -> None:
+        chunks = [{"candidates": [{"finishReason": reason}]} for reason in ("STOP", None)]
+        self.assertEqual(gemini.merge_chunks(chunks)["candidates"][0]["finishReason"], "STOP")
+
+    def test_probe_follows_model_pages(self) -> None:
+        model = {"name": "models/custom", "supportedGenerationMethods": ["generateContent"]}
+        with mock.patch.object(gemini, "call", side_effect=[
+            {"nextPageToken": "a+b="}, {"models": [model]},
+        ]) as call:
+            result = GeminiProvider().probe({}, "test", log=[])
+        self.assertIn("custom", result.markdown_body)
+        self.assertIn("pageToken=a%2Bb%3D", call.call_args.args[1])
+
+    def test_probe_limits_model_pages(self) -> None:
+        with (
+            mock.patch.object(gemini, "call", return_value={"nextPageToken": "again"}) as call,
+            self.assertRaisesRegex(ApiError, "page limit"),
+        ):
+            GeminiProvider().probe({}, "test", log=[])
+        self.assertEqual(call.call_count, gemini.MAX_MODEL_PAGES)
+
     def test_merge_chunks(self) -> None:
         chunks = [
             {"candidates": [{"content": {"parts": [{"text": "Thinking a", "thought": True}]}}]},
