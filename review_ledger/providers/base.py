@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import http.client
 import math
+import re
 import time
 import urllib.error
 from collections.abc import Callable, Iterator
@@ -296,3 +297,8 @@ def call_with_retry(
                 record_error(error)
             raise error from None
     raise AssertionError("unreachable")
+
+
+def has_probe_answer(text: str) -> bool:
+    """Match 2**61 % 97 as a standalone integer in text or code output."""
+    return re.search(r"(?<![\w.+-])44(?!\w|\.\d)", text) is not None

@@ -24,6 +24,7 @@ from review_ledger.providers.base import (
     ProviderResult,
     call_with_retry,
     clamp_timeout,
+    has_probe_answer,
     response_blocks,
     response_lines,
     utc_now,
@@ -596,7 +597,7 @@ class GeminiProvider:
                         if isinstance(c, dict)
                         for p in ((c.get("content") or {}).get("parts") or [])
                     )
-                    row["correct"] = "44" in text  # 2**61 % 97 == 44
+                    row["correct"] = has_probe_answer(text)
                     row["finish_reason"] = summary.get("finish_reason")
                     usage = resp.get("usageMetadata")
                     row["tokens"] = usage.get("totalTokenCount") if isinstance(usage, dict) else None
