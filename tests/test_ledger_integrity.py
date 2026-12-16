@@ -137,6 +137,25 @@ def attempts(queue: Path) -> list[dict]:
     return [json.loads(p.read_text()) for p in (queue / "answers/.runs").rglob("attempt-*.json")]
 
 
+def test_answer_directory_leaves_brief_due(tmp_path: Path) -> None:
+    path = put(tmp_path / "briefs/T1.md", BRIEF)
+    (tmp_path / "answers/T1.md").mkdir(parents=True)
+    assert brief.due_briefs(tmp_path, None) == [path]
+
+
+def test_missing_attempt_status_stops_resend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE])
+    assert run(tmp_path) == 0
+    [path] = (queue / "answers/.runs").rglob("attempt-*.json")
+    put(path, "{}")
+    assert run(tmp_path) == 2
+    error = capsys.readouterr().err
+    assert path.name in error and "status" in error
+    assert len(sent) == 1
+
+
 def test_attempt_history_survives_fallback_and_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
