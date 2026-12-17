@@ -1,3 +1,4 @@
 include LICENSE README.md
 recursive-include examples *
 recursive-include tests *.py
+include tests/fixtures/sarif-schema-2.1.0.json tests/fixtures/SARIF-NOTICE.txt

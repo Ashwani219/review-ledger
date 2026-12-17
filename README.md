@@ -95,6 +95,22 @@ review-ledger triage answer examples/records/REV-001.findings.md --id REV-001 --
 - `triage check` validates that one or more files conform to `review-findings/1` or `review-checks/1` (for Markdown files with multiple schema blocks, it checks the last one).
 - `triage answer` is stricter: for Markdown records it requires **exactly one** schema block with **no non-whitespace text after it**, and it verifies `--id` (and optionally `--commit`, a >= 7-character hex prefix of `subject.commit` for findings records).
 
+#### Export to GitHub Code Scanning
+
+```bash
+review-ledger triage triage examples/records/REV-001.findings.md examples/records/CHK-001.checks.md --sarif review.sarif
+```
+
+`--sarif FILE` writes a SARIF 2.1.0 file alongside any `--json` or `--md` output. Markdown still
+prints unless you use `--md`. Nothing is uploaded. Review the claims before sharing the file.
+
+Each original and checker-added finding appears once, including disagreements. The rule ID is
+`review-ledger/<finding verdict>`; critical/high map to `error`, medium to `warning`, and low/info
+to `note`. The message includes the check status; result properties retain the finding ID, severity
+and escalation reasons. Repository-relative paths preserve line numbers and inclusive ranges.
+`none`, absolute paths and parent traversal produce results without a source location, so they
+cannot be annotated inline. The example records refer to fictional source files.
+
 #### Sample triage output
 
 Running `review-ledger triage triage examples/records/REV-001.findings.md examples/records/CHK-001.checks.md` produces (also saved at [`examples/answers/CHK-001.triage.md`](https://github.com/javadzareei/review-ledger/blob/main/examples/answers/CHK-001.triage.md)):
@@ -235,7 +251,7 @@ Run `review-ledger --version` to print the installed version, or pass `-h` to an
 | `review-ledger brief probe` | List accessible models and test text + code execution (needs only the provider's API key) | `--provider gemini\|grok` (default `gemini`), `--extra-model ID` (repeatable), `--budget-minutes 40`, `--out-dir DIR`, `--id ID` |
 | `review-ledger triage check PATH...` | Validate one or more Markdown or `.json` records | Positional `paths` (`review-findings/1` or `review-checks/1`) |
 | `review-ledger triage extract PATH -o FILE` | Extract the validated JSON object from a record | `-o` / `--out FILE` (required) |
-| `review-ledger triage triage FINDINGS CHECKS` | Pair findings (first) with checks (second) and render triage report | `--md FILE` (suppresses stdout), `--json FILE`, `--escalate-severities critical,high,medium`, `--sample-size 1` |
+| `review-ledger triage triage FINDINGS CHECKS` | Pair findings (first) with checks (second) and render triage report | `--md FILE` (suppresses stdout), `--json FILE`, `--sarif FILE`, `--escalate-severities critical,high,medium`, `--sample-size 1` |
 | `review-ledger triage scan DIR...` | Scan directories, validate records, and pair checks with findings (pass answer/record dirs such as `reviews/queue/answers` or `examples/records`, not a parent dir mixing briefs or duplicate copies) | `--write` (writes `<checks-stem>.triage.md` beside checks; errors on filename collisions), `--known PATH` (allowlist kept outside the reviewed repository; none by default), `--escalate-severities critical,high,medium`, `--sample-size 1`; exits `1` on nonexistent/non-directory paths or invalid records |
 | `review-ledger triage answer PATH --id ID` | Strictly validate one expected answer (single last-in-file block for Markdown) | `--id ID` (required), `--commit SHA` (optional >= 7-char hex prefix for findings) |
 | `review-ledger triage schema` | Print JSON Schema Draft 2020-12 definitions for `review-findings/1` and `review-checks/1` | `--schema all\|findings\|checks` (default `all`), `--legacy` (optional unbound checks schema) |
