@@ -22,6 +22,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from review_ledger import __version__
 from review_ledger.providers.base import (
     MIN_REQUEST_TIMEOUT,
     ApiError,
@@ -38,7 +39,7 @@ from review_ledger.providers.base import (
 
 API_BASE = "https://api.x.ai/v1"
 TERMS_URL = "https://x.ai/legal/terms-of-service-enterprise"
-USER_AGENT = "review-ledger/0.1.1"
+USER_AGENT = f"review-ledger/{__version__}"
 USD_TICKS_PER_DOLLAR: float = 1e10
 
 IDLE_TIMEOUT: float = 240.0     # Streamed answers: max silence between SSE events
