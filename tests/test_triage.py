@@ -322,7 +322,7 @@ class TriageLogicTests(unittest.TestCase):
         """Regression test: uses review-findings/1, review-checks/1, and neutral 'escalated' labels."""
         self.assertEqual(triage.FINDINGS_SCHEMA, "review-findings/1")
         self.assertEqual(triage.CHECKS_SCHEMA, "review-checks/1")
-        self.assertEqual(triage.DEFAULT_KNOWN, Path("reviews/known-invalid.json"))
+        self.assertEqual(triage.OLD_DEFAULT_KNOWN, Path("reviews/known-invalid.json"))
         md = triage.render_md(self.t)
         self.assertIn("## Escalated", md)
         self.assertIn("Escalated: 4.", md)
@@ -457,14 +457,19 @@ class ScanTests(unittest.TestCase):
             )
             missing_known = run + ["--known", str(root / "none.json")]
             self.assertEqual(subprocess.run(missing_known, capture_output=True, cwd=root).returncode, 1)
-            # Default allowlist reviews/known-invalid.json is read automatically when present
+            # The old default reviews/known-invalid.json is no longer read; a note says so
             (root / "reviews").mkdir(parents=True)
             (root / "reviews/known-invalid.json").write_text(
                 good.read_text(encoding="utf-8"), encoding="utf-8"
             )
             res = subprocess.run(run, capture_output=True, cwd=root, text=True)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn("known invalid", res.stdout)
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("not read automatically", res.stderr)
+            # A list inside the reviewed tree (--root) is refused
+            inside = run + ["--root", str(root), "--known", str(good)]
+            res = subprocess.run(inside, capture_output=True, cwd=root, text=True)
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("inside the reviewed repository", res.stderr)
 
 
 class AnswerTests(unittest.TestCase):

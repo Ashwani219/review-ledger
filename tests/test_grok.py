@@ -15,7 +15,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from review_ledger import brief, cli, triage
+from review_ledger import __version__, brief, cli, triage
 from review_ledger.providers import (
     PROVIDERS,
     ApiError,
@@ -454,6 +454,7 @@ class GrokUnitTests(unittest.TestCase):
             events = grok.call_stream("https://api.x.ai/v1/responses", "xai-secret", {"model": "grok-4.7"})
         self.assertEqual(len(events), 6)
         self.assertEqual(captured_req[0].get_header("Authorization"), "Bearer xai-secret")
+        self.assertEqual(captured_req[0].get_header("User-agent"), f"review-ledger/{__version__}")
         self.assertTrue(json.loads(captured_req[0].data.decode("utf-8"))["stream"])  # type: ignore[union-attr]
         merged = grok.merge_chunks(events)
         text, summary = grok.render(merged)

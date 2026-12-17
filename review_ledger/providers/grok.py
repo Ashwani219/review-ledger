@@ -22,6 +22,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from review_ledger import __version__
 from review_ledger.providers.base import (
     MIN_REQUEST_TIMEOUT,
     ApiError,
@@ -30,6 +31,7 @@ from review_ledger.providers.base import (
     ProviderResult,
     call_with_retry,
     clamp_timeout,
+    has_probe_answer,
     response_blocks,
     response_lines,
     utc_now,
@@ -37,7 +39,7 @@ from review_ledger.providers.base import (
 
 API_BASE = "https://api.x.ai/v1"
 TERMS_URL = "https://x.ai/legal/terms-of-service-enterprise"
-USER_AGENT = "review-ledger/0.1.1"
+USER_AGENT = f"review-ledger/{__version__}"
 USD_TICKS_PER_DOLLAR: float = 1e10
 
 IDLE_TIMEOUT: float = 240.0     # Streamed answers: max silence between SSE events
@@ -870,7 +872,7 @@ class GrokProvider:
                 if resp is not None:
                     text, summary = render(resp)
                     row["code_execution_ran"] = bool(summary.get("code_execution_ran"))
-                    row["correct"] = "44" in text  # 2**61 % 97 == 44
+                    row["correct"] = has_probe_answer(text)
                     row["finish_reason"] = summary.get("finish_reason")
                     usage = summary.get("usage") if isinstance(summary.get("usage"), dict) else {}
                     row["tokens"] = usage.get("total_tokens")

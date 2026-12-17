@@ -55,6 +55,7 @@ Files listed under `attach:` are validated before reading:
 - The fingerprint covers the brief digest, ordered attachment digests, and effective provider settings. The runner checks the bytes against resolved Git HEAD when available. Inputs that differ, or whose source cannot be verified, are marked as workspace inputs. `--skip-same-as` compares against the brief, attachments and repository configuration from the resolved comparison revision.
 - `brief_sha256` is computed from the exact brief bytes read before the API call, so in-flight edits cannot tamper with recorded provenance.
 - Concurrent `brief run` processes or threads targeting the same queue directory are serialized via an advisory lockfile (`fcntl.flock` on POSIX plus an in-process thread lock, placed in the system temp directory so the Git working tree stays clean).
+- If `fcntl` is unavailable (for example on Windows), the in-process thread lock still applies, but there is no cross-process lock. Run only one process at a time per queue on those platforms.
 - The canonical record is `<queue>/answers/<ID>.response.json` (the exact list of response chunks returned by the API).
 - `<queue>/answers/<ID>.md` renders visible parts (omitting model thought parts and using backtick fences strictly longer than any backtick run inside code or execution output) with a metadata header recording `brief_sha256`, `response_json_sha256`, attached file hashes, model version, usage metadata, transport mode (`"one piece"` or `"streamed"`), and attempt log.
 - Failed attempts write `<queue>/answers/<ID>.failed.json` preserving partial stream chunks (`partial_responses`) and empty/blocked responses (`empty_responses`) — including when a fallback model raises `BriefError` after an earlier partial failure — for a convenient failure summary. A subsequent successful run removes the summary. Answer-mode attempts remain in the append-only history.
@@ -140,9 +141,13 @@ In rendered Markdown:
 - `## Unverified (not escalated)` lists any low-severity `cannot_verify` findings that were not escalated, ensuring unverified items are never mislabelled as accepted.
 - Header and table fields collapse whitespace/newlines and escape pipe characters so untrusted metadata cannot inject Markdown headings or break table structure.
 
+Two readers agreeing is not proof, so a `critical` finding is escalated even when the checker answers `agree`; it never counts as accepted. When `--sample-size 0` turns the spot-check off and the review has findings, the report says so in its header, so a reader can tell that no agreed finding was sampled.
+
 ### SHA-256 known-invalid allowlist
 
-Because recorded answers are immutable, `triage scan` supports an allowlist (default `reviews/known-invalid.json`, resolved relative to the current working directory) pinning each malformed historical file by normalized path (relative to the working directory) and exact 64-hex SHA-256 digest. Duplicate normalized paths fail validation. The scanner reads, validates and hashes the same snapshot.
+Because recorded answers are immutable, `triage scan --known PATH` accepts an allowlist pinning each malformed historical file by normalized path (relative to the working directory) and exact 64-hex SHA-256 digest. Duplicate normalized paths fail validation. The scanner reads, validates and hashes the same snapshot.
+
+The allowlist must live outside the repository under review: a list inside `--root`, or inside the Git work tree of a scanned directory, is refused, so a change under review cannot add its own exceptions. Nothing is read by default. Earlier versions read `reviews/known-invalid.json` automatically; `triage scan` now only prints a note when it finds that file. Revision scans (`--revision`) never use an allowlist.
 
 ---
 

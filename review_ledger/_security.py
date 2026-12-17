@@ -13,12 +13,22 @@ from typing import Any
 from review_ledger.providers import BriefError
 
 _SECRET = re.compile(
-    r"(?s:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z))"
-    r"|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
-    r"|AIza[A-Za-z0-9_-]{35}|xai-[A-Za-z0-9_-]{24,}|AKIA[A-Z0-9]{16})\b"
-    r"|(?im:\b(?:api[_-]?key|client[_-]?secret|access[_-]?token)\s*[:=]\s*"
-    r"[\"'][A-Za-z0-9_+./=-]{20,}[\"'])"
+    r"(?P<private_key>(?s:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
+    r"(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)))"
+    r"|\b(?:(?P<github>gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
+    r"|(?P<google>AIza[A-Za-z0-9_-]{35})|(?P<xai>xai-[A-Za-z0-9_-]{24,})"
+    r"|(?P<aws>AKIA[A-Z0-9]{16}))\b"
+    r"|(?P<assignment>(?im:\b(?:api[_-]?key|client[_-]?secret|access[_-]?token)\s*[:=]\s*"
+    r"[\"'][A-Za-z0-9_+./=-]{20,}[\"']))"
 )
+_RULES = {
+    "private_key": "private key block",
+    "github": "GitHub token pattern",
+    "google": "Google API key pattern",
+    "xai": "xAI key pattern",
+    "aws": "AWS access key pattern",
+    "assignment": "credential assignment",
+}
 _MARKER = "[REDACTED]"
 
 
@@ -108,10 +118,17 @@ class SecretFilter:
             re.escape(key) if len(key) >= 8 else rf"(?<![\w-]){re.escape(key)}(?![\w-])"
         ) for key in keys)
 
-    def check(self, text: str) -> None:
-        """Reject a sensitive input without reproducing it in the error."""
-        if _SECRET.search(text) or any(key.search(text) for key in self._keys):
-            raise BriefError("potential credential in review input")
+    def check(self, text: str, *, source: str = "") -> None:
+        """Identify the rejected input and rule without echoing the credential."""
+        match = _SECRET.search(text)
+        if match and match.lastgroup:
+            rule = _RULES[match.lastgroup]
+        elif any(key.search(text) for key in self._keys):
+            rule = "configured API key"
+        else:
+            return
+        location = f" in {self.text(source)!r}" if source else ""
+        raise BriefError(f"potential credential in review input{location} ({rule})")
 
     def text(self, value: str) -> str:
         """Redact known keys and recognizable credential patterns."""

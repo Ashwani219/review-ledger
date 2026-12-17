@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A `critical` finding is escalated even when the checker agrees, so it never counts as accepted without a person.
+- A triage report says so in its header when `--sample-size 0` turned the spot-check off.
+- `triage scan` no longer reads `reviews/known-invalid.json` by default. Pass the allowlist with `--known`; a list inside `--root` or inside the Git work tree of a scanned directory is refused, so a change under review cannot add its own exceptions. A note is printed when the old default file is present.
+- README explains where answers go in `--revision` mode.
+
 ## 0.1.1 (2026-12-15)
 
 Small feature release.
