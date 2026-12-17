@@ -490,6 +490,8 @@ def parse_brief(text: str) -> tuple[dict[str, Any], str]:
         key, raw_value = kv.group(1), kv.group(2).strip()
         if key not in KNOWN_KEYS:
             raise BriefError(f"unknown front matter key {key!r}")
+        if key in meta:
+            raise BriefError(f"duplicate front matter key {key!r}")
 
         if raw_value == "" or raw_value.startswith("#"):
             if key in LIST_KEYS:
