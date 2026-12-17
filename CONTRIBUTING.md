@@ -31,3 +31,7 @@ python -m pytest -q
 ## Where to start
 
 See [ROADMAP.md](ROADMAP.md) for a list of well-scoped good first issues and [docs/ROADMAP.md](docs/ROADMAP.md) for longer-term milestones.
+
+## Code of Conduct
+
+Everyone who takes part in this project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
