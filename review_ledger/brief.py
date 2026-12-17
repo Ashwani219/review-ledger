@@ -699,7 +699,7 @@ def due_briefs(queue: Path, only: str | None, *, include_answered: bool = False)
         if only and brief.stem != only:
             continue
         answer = queue / "answers" / f"{brief.stem}.md"
-        if include_answered or not answer.exists() or (answer.is_file() and answer.stat().st_size == 0):
+        if include_answered or not answer.is_file() or answer.stat().st_size == 0:
             due.append(brief)
     return due
 
@@ -953,6 +953,8 @@ def run_answer(
 
     for previous in sorted(directory.glob("attempt-*.json"), reverse=True):
         data = _read_json(previous)
+        if not isinstance(data, dict) or not isinstance(data.get("status"), str):
+            raise BriefError(f"{previous.name}: missing or invalid status")
         if data["status"] == "complete":
             manifest = checked_path(directory / "manifest.json", directory, output=True)
             answer = answers / f"{brief.stem}.md"
