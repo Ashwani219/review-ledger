@@ -88,6 +88,19 @@ class ParseTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(BriefError):
                 brief.parse_brief(text)
 
+    def test_duplicate_front_matter_keys(self) -> None:
+        cases = [
+            ("model", "model: model-a\nnote: keep this\nmodel: model-b"),
+            ("attach", "attach:\n  - src/a.py\nattach:\n  - src/b.py"),
+            ("system", "system: |\n  First instruction\nsystem: >\n  Second instruction"),
+            ("fallback", "fallback: []\nfallback:\n  - model-b"),
+        ]
+        for key, fields in cases:
+            with self.subTest(key=key), self.assertRaisesRegex(
+                BriefError, f"^duplicate front matter key {key!r}$"
+            ):
+                brief.parse_brief(f"---\n{fields}\n---\nReview the files.\n")
+
     def test_probe_needs_no_prompt(self) -> None:
         meta, prompt = brief.parse_brief("---\nmode: probe\n---\n")
         self.assertEqual((meta["mode"], prompt), ("probe", ""))
