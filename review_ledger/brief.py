@@ -581,8 +581,8 @@ def attachments(
         except UnicodeDecodeError:
             raise BriefError(f"attach file is not UTF-8 text: {rel!r}") from None
         if secrets is not None:
-            secrets.check(rel)
-            secrets.check(text)
+            secrets.check(rel, source=rel)
+            secrets.check(text, source=rel)
         total += len(text)
         if total > max_chars:
             raise BriefError(f"attachments exceed attach_max_chars={max_chars} at {rel!r}")
@@ -1342,7 +1342,7 @@ def run_queue(
             cfg = checked_path(candidate_cfg)
             raw = cfg.read_bytes() if config_path is not None or cfg.is_file() else None
         if raw is not None:
-            secrets.check(raw.decode("utf-8"))
+            secrets.check(raw.decode("utf-8"), source=str(candidate_cfg))
             config = _parse_config(candidate_cfg, raw)
         default_provider_name = provider_name or config.get("provider", policy_provider or DEFAULT_PROVIDER)
         default_provider = provider or get_provider(default_provider_name)
@@ -1413,7 +1413,7 @@ def run_queue(
                     brief_text = brief_bytes.decode("utf-8")
                 except UnicodeDecodeError:
                     raise BriefError("brief file is not UTF-8 text") from None
-                secrets.check(brief_text)
+                secrets.check(brief_text, source=str(brief))
                 brief_digest = sha256_bytes(brief_bytes)
                 meta, prompt = parse_brief(brief_text)
 

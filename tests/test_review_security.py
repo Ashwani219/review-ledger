@@ -8,7 +8,8 @@ import pytest
 import yaml
 
 from review_ledger import brief, triage
-from review_ledger.providers import ApiError, gemini
+from review_ledger._security import SecretFilter
+from review_ledger.providers import ApiError, BriefError, gemini
 from tests.test_ledger_integrity import BRIEF, RESPONSE, offline_queue, put
 
 REPO = Path(__file__).resolve().parents[1]
@@ -94,15 +95,20 @@ def test_unattended_brief_cannot_override_tool_or_provider_policy(tmp_path, monk
     assert not sent
 
 
-def test_attachment_credential_rejected_before_send(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("value", "rule"), [
+    (SYNTHETIC_KEY, "configured API key"),
+    ("AKIA" + "X" * 16, "AWS access key pattern"),
+])
+def test_attachment_credential_rejected_before_send(tmp_path, monkeypatch, capsys, value, rule):
     root = tmp_path / "repo"
     _, sent = offline_queue(root, monkeypatch, [RESPONSE])
     policy = put(tmp_path / "policy.json", '{"attachments":["data/a.txt"]}')
-    put(root / "data/a.txt", f"credential = {SYNTHETIC_KEY}")
+    put(root / "data/a.txt", f"credential = {value}")
     result = brief.run_queue(root=root, policy_path=policy, environ={"GEMINI_API_KEY": SYNTHETIC_KEY})
     assert result == 2 and not sent
     err = capsys.readouterr().err
-    assert "potential credential" in err and SYNTHETIC_KEY not in err
+    assert "potential credential" in err and value not in err
+    assert "data/a.txt" in err and rule in err
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -197,3 +203,10 @@ def test_ci_workflow_distribution_gate_is_pinned_and_read_only():
     assert "distributions" in ci["jobs"]
     assert "dist/*.whl dist/*.tar.gz" in ci_path.read_text()
     _assert_workflow_read_only_and_pinned(ci)
+
+
+def test_credential_in_source_path_is_redacted():
+    with pytest.raises(BriefError) as exc:
+        SecretFilter(ACTION_ENV).check(SYNTHETIC_KEY, source=f"data/{SYNTHETIC_KEY}.txt")
+    assert SYNTHETIC_KEY not in str(exc.value)
+    assert "data/[REDACTED].txt" in str(exc.value)
