@@ -264,6 +264,16 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.run_main([]), 0)
         self.assertEqual(self.sent, [])
 
+    def test_queue_records_and_reuses_answer_without_fcntl(self) -> None:
+        with mock.patch.object(brief, "fcntl", None):
+            self.assertEqual(self.run_main([RESPONSE]), 0)
+            self.assertEqual(len(self.sent), 1)
+            answer = self.queue / "answers" / "T1.md"
+            self.assertIn("Here is the answer.", answer.read_text(encoding="utf-8"))
+            self.sent.clear()
+            self.assertEqual(self.run_main([]), 0)
+            self.assertEqual(self.sent, [])
+
     def test_streamed_brief(self) -> None:
         streamed = BRIEF.replace("thinking: high\n", "thinking: high\nstream: true\n")
         (self.queue / "briefs" / "T1.md").write_text(streamed, encoding="utf-8")
