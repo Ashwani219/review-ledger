@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from review_ledger._sarif import render_sarif
 from review_ledger._security import SecretFilter, checked_path
 from review_ledger.brief import _atomic_write_text, _git_file, _revision_files, _verify_git_ref
 from review_ledger.providers import BriefError
@@ -961,6 +962,7 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
     p_triage.add_argument("findings", type=Path)
     p_triage.add_argument("checks", type=Path)
     p_triage.add_argument("--md", type=Path, help="write Markdown triage report to this path")
+    p_triage.add_argument("--sarif", type=Path, help="write SARIF 2.1.0 triage results to this path")
     p_triage.add_argument("--json", type=Path, help="write JSON triage report to this path")
     p_triage.add_argument(
         "--escalate-severities",
@@ -1085,6 +1087,12 @@ def dispatch(args: argparse.Namespace) -> int:
                 sample_size=args.sample_size,
             )
             md = render_md(report)
+            if args.sarif:
+                target = checked_path(args.sarif, output=True)
+                other_paths = (args.findings, args.checks, args.md, args.json)
+                if any(path and path.resolve() == target for path in other_paths):
+                    raise FormatError("--sarif must be distinct from inputs and other outputs")
+                _atomic_write_text(args.sarif, render_sarif(report))
             if args.md:
                 _atomic_write_text(args.md, md)
             if args.json:
