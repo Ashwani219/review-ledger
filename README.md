@@ -167,7 +167,9 @@ ls -l reviews/queue/answers/
 
 For reproducible review, commit the prepared brief and reviewed files, then pass
 `--revision "$(git rev-parse HEAD)"` to read their committed bytes. The policy stays outside Git.
-Use `--output-dir` to direct all generated files to a separate directory you trust.
+With `--revision`, inputs come from the commit but answers are still written to the working tree,
+under `<queue>/answers/` unless you pass `--output-dir`. Answers written there are not part of the
+reviewed revision until you commit them; use `--output-dir` to keep them in a separate directory you trust.
 
 **Model precedence:** No model identifier is hard-coded. `review-ledger` resolves the model in strict order: (1) `model:` in brief front matter, (2) `--model` on the CLI, (3) `model` in `<queue>/config.json`, (4) `REVIEW_LEDGER_MODEL`, (5) the provider's model env var (`GEMINI_MODEL` for Gemini, `XAI_MODEL` for Grok). `examples/briefs/REV-001.md` leaves `model:` commented out so `REVIEW_LEDGER_MODEL` takes effect; if you uncomment `model:` inside a brief, it overrides `--model`, `config.json`, and `REVIEW_LEDGER_MODEL`.
 
@@ -234,7 +236,7 @@ Run `review-ledger --version` to print the installed version, or pass `-h` to an
 | `review-ledger triage check PATH...` | Validate one or more Markdown or `.json` records | Positional `paths` (`review-findings/1` or `review-checks/1`) |
 | `review-ledger triage extract PATH -o FILE` | Extract the validated JSON object from a record | `-o` / `--out FILE` (required) |
 | `review-ledger triage triage FINDINGS CHECKS` | Pair findings (first) with checks (second) and render triage report | `--md FILE` (suppresses stdout), `--json FILE`, `--escalate-severities critical,high,medium`, `--sample-size 1` |
-| `review-ledger triage scan DIR...` | Scan directories, validate records, and pair checks with findings (pass answer/record dirs such as `reviews/queue/answers` or `examples/records`, not a parent dir mixing briefs or duplicate copies) | `--write` (writes `<checks-stem>.triage.md` beside checks; errors on filename collisions), `--known PATH` (default `reviews/known-invalid.json` relative to the current working directory if present), `--escalate-severities critical,high,medium`, `--sample-size 1`; exits `1` on nonexistent/non-directory paths or invalid records |
+| `review-ledger triage scan DIR...` | Scan directories, validate records, and pair checks with findings (pass answer/record dirs such as `reviews/queue/answers` or `examples/records`, not a parent dir mixing briefs or duplicate copies) | `--write` (writes `<checks-stem>.triage.md` beside checks; errors on filename collisions), `--known PATH` (allowlist kept outside the reviewed repository; none by default), `--escalate-severities critical,high,medium`, `--sample-size 1`; exits `1` on nonexistent/non-directory paths or invalid records |
 | `review-ledger triage answer PATH --id ID` | Strictly validate one expected answer (single last-in-file block for Markdown) | `--id ID` (required), `--commit SHA` (optional >= 7-char hex prefix for findings) |
 | `review-ledger triage schema` | Print JSON Schema Draft 2020-12 definitions for `review-findings/1` and `review-checks/1` | `--schema all\|findings\|checks` (default `all`), `--legacy` (optional unbound checks schema) |
 
@@ -363,7 +365,7 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 - **A brief failed or exited `3` — how do I inspect and retry it?**
   Open `<queue>/answers/<ID>.failed.json` to inspect `error`, `service_busy`, `attempts`, and any saved `partial_responses` or `empty_responses`. A failed attempt leaves the current fingerprint due: simply re-run `review-ledger brief run` (in Actions, dispatch the approved commit with the brief ID). Once a later run succeeds, `review-ledger` automatically removes the stale `<ID>.failed.json`.
 - **The LLM returned malformed JSON in an immutable answer — how do I keep `triage scan` green?**
-  Do not edit the recorded answer in place. Compute its SHA-256 (`sha256sum path/to/file.md`) and add an entry to `reviews/known-invalid.json` (see [`examples/known-invalid.json`](https://github.com/javadzareei/review-ledger/blob/main/examples/known-invalid.json)). `triage scan` pins the normalized path (relative paths start at the working directory) and the exact 64-hex SHA-256. Copying or editing the record invalidates the exception.
+  Do not edit the recorded answer in place. Compute its SHA-256 (`sha256sum path/to/file.md`) and add an entry to an allowlist kept outside the reviewed repository, passed with `--known PATH` (see [`examples/known-invalid.json`](https://github.com/javadzareei/review-ledger/blob/main/examples/known-invalid.json)). `triage scan` pins the normalized path (relative paths start at the working directory) and the exact 64-hex SHA-256. Copying or editing the record invalidates the exception.
 - **Exit code `2` on `brief run`:**
   Check stderr (or GitHub Actions annotations) for: missing `GEMINI_API_KEY` or `XAI_API_KEY`; `no model configured` (set `REVIEW_LEDGER_MODEL`, `GEMINI_MODEL`/`XAI_MODEL`, `--model`, `<queue>/config.json`, or `model:`); missing, unapproved or denied `attach:` path (including symlinks, `..`, or `attach_max_chars` exceeded); invalid front matter (`thinking: off` is rejected on non-`gemini-2.*` models; `url_context: true` or numeric `thinking` budgets are rejected on `grok`; `mode: answer` requires a non-empty prompt).
 - **Why was my brief skipped (`no brief is waiting for an answer`)?**
