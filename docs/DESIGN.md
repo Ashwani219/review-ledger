@@ -140,9 +140,13 @@ In rendered Markdown:
 - `## Unverified (not escalated)` lists any low-severity `cannot_verify` findings that were not escalated, ensuring unverified items are never mislabelled as accepted.
 - Header and table fields collapse whitespace/newlines and escape pipe characters so untrusted metadata cannot inject Markdown headings or break table structure.
 
+Two readers agreeing is not proof, so a `critical` finding is escalated even when the checker answers `agree`; it never counts as accepted. When `--sample-size 0` turns the spot-check off and the review has findings, the report says so in its header, so a reader can tell that no agreed finding was sampled.
+
 ### SHA-256 known-invalid allowlist
 
-Because recorded answers are immutable, `triage scan` supports an allowlist (default `reviews/known-invalid.json`, resolved relative to the current working directory) pinning each malformed historical file by normalized path (relative to the working directory) and exact 64-hex SHA-256 digest. Duplicate normalized paths fail validation. The scanner reads, validates and hashes the same snapshot.
+Because recorded answers are immutable, `triage scan --known PATH` accepts an allowlist pinning each malformed historical file by normalized path (relative to the working directory) and exact 64-hex SHA-256 digest. Duplicate normalized paths fail validation. The scanner reads, validates and hashes the same snapshot.
+
+The allowlist must live outside the repository under review: a list inside `--root`, or inside the Git work tree of a scanned directory, is refused, so a change under review cannot add its own exceptions. Nothing is read by default. Earlier versions read `reviews/known-invalid.json` automatically; `triage scan` now only prints a note when it finds that file. Revision scans (`--revision`) never use an allowlist.
 
 ---
 

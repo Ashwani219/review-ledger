@@ -7,14 +7,16 @@ answers (Markdown records or bare ``.json`` files), pairs checks with findings, 
 triage report separating:
 
 - **Escalated**: disagreements, unchecked findings, unverifiable findings at or above the
-  configured escalation severities, decision-relevant findings, new findings from the checker,
+  configured escalation severities, critical findings even when both readers agree,
+  decision-relevant findings, new findings from the checker,
   and a deterministic SHA-256-seeded random spot-check.
 - **Accepted**: findings both reviewers agreed on that were not escalated.
 - **Unverified (not escalated)**: low-severity ``cannot_verify`` findings that were not
   escalated, kept distinct from accepted findings.
 
 Immutable historical records that fail schema validation can be pinned by file SHA-256 in a
-known-invalid allowlist (default ``reviews/known-invalid.json``).
+known-invalid allowlist passed with ``--known``. The list must live outside the repository under
+review, so a change being reviewed cannot add its own exceptions.
 """
 
 from __future__ import annotations
@@ -46,7 +48,9 @@ FILE_LINE_RE = re.compile(
 COMMIT_HEX_RE = re.compile(r"\A[0-9a-f]{7,64}\Z", re.ASCII)
 DEFAULT_ESCALATION_SEVERITIES: frozenset[str] = frozenset({"critical", "high", "medium"})
 DEFAULT_SAMPLE_SIZE: int = 1
-DEFAULT_KNOWN = Path("reviews/known-invalid.json")
+#: Where earlier versions looked for the allowlist by default. It is no longer read
+#: automatically; ``triage scan`` only prints a note when it finds one.
+OLD_DEFAULT_KNOWN = Path("reviews/known-invalid.json")
 SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
 JSON_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 
@@ -445,6 +449,8 @@ def triage(
             reasons.append("not checked")
         if verdict == "cannot_verify" and f["severity"] in sev_set:
             reasons.append(f"checker could not verify a {f['severity']} finding")
+        if verdict == "agree" and f["severity"] == "critical":
+            reasons.append("critical finding: a person confirms it even when both readers agree")
         if f.get("decision_relevant"):
             reasons.append("decision relevant")
         rows.append(
@@ -539,6 +545,8 @@ def render_md(report: dict[str, Any]) -> str:
     if report["unknown_check_ids"]:
         unknown_str = ", ".join(_inline(u) for u in report["unknown_check_ids"])
         out.append(f"- Checks of ids the review does not have: {unknown_str}")
+    if report.get("sample_size") == 0 and c["findings"]:
+        out.append("- Spot-check turned off (`--sample-size 0`): no agreed finding was sampled for a person.")
 
     out += [
         "",
@@ -613,6 +621,37 @@ def load_known(path: Path) -> dict[tuple[Path, str], str]:
         seen_paths.add(normalized)
         known[normalized, sha] = _text(rec, "reason", where)
     return known
+
+
+def _git_toplevel(directory: Path) -> Path | None:
+    """Return the Git work tree that contains ``directory``, or ``None`` outside Git."""
+    import subprocess  # local: only allowlist checks need it
+
+    probe = directory if directory.is_dir() else directory.parent
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(probe), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0 or not out.stdout.strip():
+        return None
+    return Path(out.stdout.strip()).resolve()
+
+
+def _reviewed_tree_containing(known: Path, dirs: list[Path], root: Path | None) -> Path | None:
+    """Return the reviewed tree (``root`` or the Git work tree of a scanned dir) holding ``known``."""
+    target = known.resolve()
+    trees = [root.resolve()] if root is not None else []
+    trees += [top for d in dirs if (top := _git_toplevel(d.resolve())) is not None]
+    for tree in trees:
+        if target == tree or tree in target.parents:
+            return tree
+    return None
 
 
 def scan(
@@ -980,7 +1019,11 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
     p_scan.add_argument("--root", type=Path, help="approved repository root")
     p_scan.add_argument("--revision", help="read records from a resolved Git commit")
     p_scan.add_argument("--output-dir", type=Path, help="approved directory for generated reports")
-    p_scan.add_argument("--known", type=Path, help=f"known-invalid JSON allowlist (default: {DEFAULT_KNOWN})")
+    p_scan.add_argument(
+        "--known",
+        type=Path,
+        help="known-invalid JSON allowlist, kept outside the repository under review (default: none)",
+    )
     p_scan.add_argument(
         "--escalate-severities",
         default="critical,high,medium",
@@ -1018,8 +1061,23 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.revision and args.known:
             print("error: revision scans do not use a workspace allowlist", file=sys.stderr)
             return 1
-        default_known = (args.root / DEFAULT_KNOWN) if args.root is not None else DEFAULT_KNOWN
-        known_path = args.known or (default_known if not args.revision and default_known.is_file() else None)
+        known_path = args.known
+        old_default = (args.root / OLD_DEFAULT_KNOWN) if args.root is not None else OLD_DEFAULT_KNOWN
+        if known_path is None and not args.revision and old_default.is_file():
+            print(
+                f"note: {old_default} is not read automatically any more; keep the allowlist outside "
+                "the reviewed repository and pass it with --known",
+                file=sys.stderr,
+            )
+        if known_path is not None:
+            inside = _reviewed_tree_containing(known_path, list(args.dirs), args.root)
+            if inside is not None:
+                print(
+                    f"error: the known-invalid list {known_path} is inside the reviewed repository "
+                    f"{inside}; keep it outside so a change under review cannot add its own exceptions",
+                    file=sys.stderr,
+                )
+                return 1
         try:
             severities = parse_severities(args.escalate_severities)
             if args.sample_size < 0:

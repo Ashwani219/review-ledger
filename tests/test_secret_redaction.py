@@ -167,7 +167,7 @@ def test_policy_provider_skip_same_as_and_clean_workspace_provenance(tmp_path, m
 
 
 def test_triage_scan_with_root_ignores_cwd_known_invalid(tmp_path, monkeypatch):
-    """Triage scan --root checks <root>/reviews/known-invalid.json, not cwd."""
+    """Triage scan --root does not pick up a known-invalid list from the working directory."""
     cwd_repo = tmp_path / "cwd_repo"
     put(cwd_repo / "reviews/known-invalid.json", '{"records":[]}')
     other_repo = tmp_path / "other_repo"
