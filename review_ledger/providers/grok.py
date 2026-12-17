@@ -30,6 +30,7 @@ from review_ledger.providers.base import (
     ProviderResult,
     call_with_retry,
     clamp_timeout,
+    has_probe_answer,
     response_blocks,
     response_lines,
     utc_now,
@@ -870,7 +871,7 @@ class GrokProvider:
                 if resp is not None:
                     text, summary = render(resp)
                     row["code_execution_ran"] = bool(summary.get("code_execution_ran"))
-                    row["correct"] = "44" in text  # 2**61 % 97 == 44
+                    row["correct"] = has_probe_answer(text)
                     row["finish_reason"] = summary.get("finish_reason")
                     usage = summary.get("usage") if isinstance(summary.get("usage"), dict) else {}
                     row["tokens"] = usage.get("total_tokens")
