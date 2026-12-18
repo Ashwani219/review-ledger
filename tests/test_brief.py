@@ -848,6 +848,29 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(brief.main(["probe", "--id", "P1"]), 2)
         self.assertIn("--id requires --out-dir", errors.getvalue())
 
+    def test_direct_probe_json_without_output_files(self) -> None:
+        listing = {
+            "models": [
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+            ]
+        }
+        output = io.StringIO()
+        with (
+            mock.patch.object(gemini, "call", self.fake_call([listing, RESPONSE, RESPONSE])),
+            mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k-test"}, clear=True),
+            mock.patch.object(brief, "_atomic_write_text") as write,
+            redirect_stdout(output),
+        ):
+            self.assertEqual(brief.main(["probe", "--json"]), 0)
+
+        data = json.loads(output.getvalue())
+        self.assertEqual(set(data), {"provider", "probed_at", "models_listed", "probes"})
+        self.assertEqual(data["provider"], "gemini")
+        self.assertEqual(len(data["models_listed"]), 1)
+        self.assertEqual(len(data["probes"]), 1)
+        self.assertNotIn("k-test", output.getvalue())
+        write.assert_not_called()
+
     def test_direct_probe_cli_and_output_files(self) -> None:
         listing = {
             "models": [
