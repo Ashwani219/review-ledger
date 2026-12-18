@@ -6,6 +6,17 @@
 - A triage report says so in its header when `--sample-size 0` turned the spot-check off.
 - `triage scan` no longer reads `reviews/known-invalid.json` by default. Pass the allowlist with `--known`; a list inside `--root` or inside the Git work tree of a scanned directory is refused, so a change under review cannot add its own exceptions. A note is printed when the old default file is present.
 - README explains where answers go in `--revision` mode.
+- Exit code `3` (busy) now means every model tried was busy. A DNS, TLS or refused-connection failure, a malformed response, or one model that answered or rejected the request makes the brief fail with exit code `1`, so a setup problem is not retried forever.
+- An HTTP `400` or `404` from one model tries the next fallback model.
+- A file error on one brief is reported for that brief, and the queue goes on with the next one.
+- Each attached file is framed by start and end lines with a fresh random tag, so a file cannot fake its own end.
+- Briefs and attachments are opened without following symbolic links at any step.
+- Control characters in model or file text are shown as escapes when printed, and triage Markdown cells drop them.
+- `review-findings/1` and `review-checks/1` reject keys they do not define, and the exported JSON Schemas say `additionalProperties: false`.
+- The triage report, Markdown and SARIF outputs pass the same secret redaction as scan output.
+- A configured API key shorter than 16 characters (a placeholder such as `test`) is no longer treated as a secret, so ordinary words are not refused or blanked out.
+- A stream line longer than 8 MiB ends the attempt instead of growing in memory.
+- The queue lock moves to `$XDG_RUNTIME_DIR` when it is private to the user, and a lock owned by another user is reported.
 
 ## 0.1.1 (2026-12-15)
 
