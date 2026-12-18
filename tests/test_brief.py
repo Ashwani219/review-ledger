@@ -871,6 +871,29 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(brief.main(["probe", "--id", "P1"]), 2)
         self.assertIn("--id requires --out-dir", errors.getvalue())
 
+    def test_direct_probe_json_without_output_files(self) -> None:
+        listing = {
+            "models": [
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+            ]
+        }
+        output = io.StringIO()
+        with (
+            mock.patch.object(gemini, "call", self.fake_call([listing, RESPONSE, RESPONSE])),
+            mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k-test"}, clear=True),
+            mock.patch.object(brief, "_atomic_write_text") as write,
+            redirect_stdout(output),
+        ):
+            self.assertEqual(brief.main(["probe", "--json"]), 0)
+
+        data = json.loads(output.getvalue())
+        self.assertEqual(set(data), {"provider", "probed_at", "models_listed", "probes"})
+        self.assertEqual(data["provider"], "gemini")
+        self.assertEqual(len(data["models_listed"]), 1)
+        self.assertEqual(len(data["probes"]), 1)
+        self.assertNotIn("k-test", output.getvalue())
+        write.assert_not_called()
+
     def test_direct_probe_cli_and_output_files(self) -> None:
         listing = {
             "models": [
@@ -1300,6 +1323,16 @@ class AgRlBriefRegressionTests(unittest.TestCase):
             )
             self.assertEqual(rc, 2)
             self.assertEqual(provider.send_calls, [])
+
+    def test_same_as_marks_the_revision_as_an_operand(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "example.md"
+            path.write_bytes(b"example")
+            with mock.patch.object(subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 1)
+                self.assertFalse(brief.same_as(root, path, "-draft"))
+            self.assertEqual(run.call_args.args[0][-3:], ["show", "--end-of-options", "-draft:example.md"])
 
     def test_ag_rl_13_zero_byte_answer_precall_sha_and_concurrent_lock(self) -> None:
         ok_chunks = [{"candidates": [{"content": {"parts": [{"text": "OK"}]}, "finishReason": "STOP"}]}]

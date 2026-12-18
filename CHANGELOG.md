@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `brief probe --json` prints redacted probe results to stdout without requiring an output directory.
+
 - A `critical` finding is escalated even when the checker agrees, so it never counts as accepted without a person.
 - A triage report says so in its header when `--sample-size 0` turned the spot-check off.
 - `triage scan` no longer reads `reviews/known-invalid.json` by default. Pass the allowlist with `--known`; a list inside `--root` or inside the Git work tree of a scanned directory is refused, so a change under review cannot add its own exceptions. A note is printed when the old default file is present.
