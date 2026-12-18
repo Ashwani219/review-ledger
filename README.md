@@ -405,8 +405,20 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 
 ## Contributing
 
-Provider adapters (OpenAI-compatible, Anthropic) are the most wanted contributions. See the
-[good first issues](https://github.com/javadzareei/review-ledger/labels/good%20first%20issue) and [CONTRIBUTING.md](https://github.com/javadzareei/review-ledger/blob/main/CONTRIBUTING.md).
+New here? Pick an issue nobody is working on yet:
+
+- [Good first issues nobody has opened a pull request for yet](https://github.com/javadzareei/review-ledger/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20-linked%3Apr).
+  Each one names the code to change and how to check the result.
+- [Help wanted](https://github.com/javadzareei/review-ledger/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22%20-linked%3Apr): larger tasks. Please comment with your plan before
+  you start.
+
+The most wanted larger contributions are provider adapters:
+[OpenAI-compatible](https://github.com/javadzareei/review-ledger/issues/2) and
+[Anthropic Messages](https://github.com/javadzareei/review-ledger/issues/3).
+
+Comment on the issue before you start so two people don't work on the same change. See
+[CONTRIBUTING.md](https://github.com/javadzareei/review-ledger/blob/main/CONTRIBUTING.md) for setup and
+checks. Every merged pull request is credited to its author in the GitHub release notes.
 
 ## AI use
 
