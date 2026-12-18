@@ -716,7 +716,7 @@ def same_as(root: Path, path: Path, ref: str) -> bool:
         return False
     rel = resolved_path.relative_to(resolved_root).as_posix()
     proc = subprocess.run(
-        ["git", "-C", str(resolved_root), "show", f"{ref}:{rel}"],
+        ["git", "-C", str(resolved_root), "show", "--end-of-options", f"{ref}:{rel}"],
         capture_output=True,
         timeout=60,
         check=False,

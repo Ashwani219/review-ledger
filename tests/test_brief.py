@@ -1278,6 +1278,16 @@ class AgRlBriefRegressionTests(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertEqual(provider.send_calls, [])
 
+    def test_same_as_marks_the_revision_as_an_operand(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "example.md"
+            path.write_bytes(b"example")
+            with mock.patch.object(subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 1)
+                self.assertFalse(brief.same_as(root, path, "-draft"))
+            self.assertEqual(run.call_args.args[0][-3:], ["show", "--end-of-options", "-draft:example.md"])
+
     def test_ag_rl_13_zero_byte_answer_precall_sha_and_concurrent_lock(self) -> None:
         ok_chunks = [{"candidates": [{"content": {"parts": [{"text": "OK"}]}, "finishReason": "STOP"}]}]
         with tempfile.TemporaryDirectory() as td:
