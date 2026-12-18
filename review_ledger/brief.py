@@ -1510,6 +1510,7 @@ def run_direct_probe(
     budget_minutes: float = RUN_BUDGET / 60.0,
     out_dir: Path | None = None,
     probe_id: str | None = None,
+    json_output: bool = False,
     provider: Provider | None = None,
     sleep: Callable[[float], None] | None = None,
     environ: Mapping[str, str] | None = None,
@@ -1588,16 +1589,19 @@ def run_direct_probe(
         )
         return BUSY if busy else 1
 
+    if out_dir is None and not json_output:
+        print(secrets.text(probe_res.table))
+        return 0
+    payload = {
+        "provider": active_provider.name,
+        "probed_at": probe_res.probed_at,
+        "models_listed": probe_res.models_listed,
+        "probes": probe_res.probes,
+    }
+    raw = json.dumps(secrets.clean(payload), indent=2, ensure_ascii=False) + "\n"
     if out_dir is not None:
         if probe_id is None:
             probe_id = f"probe-{utc_now().replace(':', '')}"
-        payload = {
-            "provider": active_provider.name,
-            "probed_at": probe_res.probed_at,
-            "models_listed": probe_res.models_listed,
-            "probes": probe_res.probes,
-        }
-        raw = json.dumps(secrets.clean(payload), indent=2, ensure_ascii=False) + "\n"
         _atomic_write_text(out_dir / f"{probe_id}.response.json", raw)
         fields = {
             "provider": active_provider.name,
@@ -1611,7 +1615,10 @@ def run_direct_probe(
         stale = checked_path(out_dir / f"{probe_id}.failed.json", out_dir, output=True)
         if stale.exists():
             stale.unlink()
-    print(secrets.text(probe_res.table))
+    if json_output:
+        print(raw, end="")
+    else:
+        print(secrets.text(probe_res.table))
     return 0
 
 
@@ -1658,6 +1665,9 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
         default=RUN_BUDGET / 60.0,
         help="wall-clock budget in minutes (default: 40)",
     )
+    p_probe.add_argument(
+        "--json", dest="json_output", action="store_true", help="print the probe response as JSON"
+    )
     p_probe.add_argument("--out-dir", type=Path, help="optional directory to save probe records")
     p_probe.add_argument("--id", dest="probe_id", help="record ID when writing probe output")
 
@@ -1686,6 +1696,7 @@ def dispatch(args: argparse.Namespace) -> int:
             budget_minutes=args.budget_minutes,
             out_dir=args.out_dir,
             probe_id=args.probe_id,
+            json_output=args.json_output,
         )
     raise BriefError(f"unknown brief command {args.brief_cmd!r}")
 

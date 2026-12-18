@@ -807,17 +807,21 @@ class GrokQueueTests(unittest.TestCase):
             kwargs.setdefault("sleep", lambda _s: None)
             return real_run_direct_probe(*args, **kwargs)  # type: ignore[arg-type]
 
+        output = io.StringIO()
         with (
+            redirect_stdout(output),
             mock.patch.object(grok.urllib.request, "urlopen", side_effect=fake_cli_urlopen),
             mock.patch.object(brief, "run_direct_probe", side_effect=run_direct_probe_no_sleep),
             mock.patch.dict("os.environ", {"XAI_API_KEY": "xai-test-secret"}, clear=True),
         ):
             cli_rc = cli.main(
-                ["brief", "probe", "--provider", "grok", "--out-dir", str(out_dir), "--id", "GP1"]
+                ["brief", "probe", "--provider", "grok", "--out-dir", str(out_dir), "--id", "GP1", "--json"]
             )
         self.assertEqual(cli_rc, 0)
         self.assertTrue((out_dir / "GP1.md").is_file())
-        self.assertTrue((out_dir / "GP1.response.json").is_file())
+        self.assertEqual(output.getvalue(), (out_dir / "GP1.response.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(output.getvalue())["provider"], "grok")
+        self.assertNotIn("xai-test-secret", output.getvalue())
 
     def test_probe_malformed_models_list_and_budget_exhaustion(self) -> None:
         (self.queue / "briefs" / "G1.md").unlink()

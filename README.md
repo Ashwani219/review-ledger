@@ -204,9 +204,14 @@ review-ledger brief probe
 
 # Grok (xAI): requires only XAI_API_KEY
 review-ledger brief probe --provider grok
+
+# Read the probe results as JSON without saving files
+review-ledger brief probe --json | jq .probes
 ```
 
 `brief probe` lists models accessible to the active provider's API key (up to 8 candidate text models, plus any `--extra-model` IDs first), sends each a tiny plain-text check and a code-execution check, and prints a Markdown summary table to stdout (pass `--out-dir DIR` to also write `<id>.md` and `<id>.response.json`). Use `--id ID` with `--out-dir` to name these files. To run a probe through the Git queue and commit the results under `<queue>/answers/`, queue a brief with `mode: probe` instead (see [`examples/briefs/PROBE-001.md`](https://github.com/javadzareei/review-ledger/blob/main/examples/briefs/PROBE-001.md)).
+
+On success, `--json` replaces the table on stdout with one JSON object. It contains the provider name (`provider`), timestamp (`probed_at`), the models returned by the provider (`models_listed`) and the per-model results (`probes`). No files are written unless you also specify `--out-dir`. In that case stdout matches the redacted `<id>.response.json` file.
 
 ## Providers
 
@@ -248,7 +253,7 @@ Run `review-ledger --version` to print the installed version, or pass `-h` to an
 | Command | Purpose | Key flags and defaults |
 |---|---|---|
 | `review-ledger brief run` | Send unanswered briefs in `<queue>/briefs/` | `--root .`, `--queue reviews/queue`, `--max 3`, `--only ID`, `--skip-same-as REF`, `--budget-minutes 40`, `--provider gemini\|grok`, `--model ID`, `--config PATH`, `--policy PATH`, `--revision REF`, `--output-dir PATH` |
-| `review-ledger brief probe` | List accessible models and test text + code execution (needs only the provider's API key) | `--provider gemini\|grok` (default `gemini`), `--extra-model ID` (repeatable), `--budget-minutes 40`, `--out-dir DIR`, `--id ID` |
+| `review-ledger brief probe` | List accessible models and test text + code execution (needs only the provider's API key) | `--provider gemini\|grok` (default `gemini`), `--extra-model ID` (repeatable), `--budget-minutes 40`, `--out-dir DIR`, `--id ID`, `--json` |
 | `review-ledger triage check PATH...` | Validate one or more Markdown or `.json` records | Positional `paths` (`review-findings/1` or `review-checks/1`) |
 | `review-ledger triage extract PATH -o FILE` | Extract the validated JSON object from a record | `-o` / `--out FILE` (required) |
 | `review-ledger triage triage FINDINGS CHECKS` | Pair findings (first) with checks (second) and render triage report | `--md FILE` (suppresses stdout), `--json FILE`, `--sarif FILE`, `--escalate-severities critical,high,medium`, `--sample-size 1` |
