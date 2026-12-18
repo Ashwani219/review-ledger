@@ -32,6 +32,12 @@ python -m pytest -q
 
 See [ROADMAP.md](ROADMAP.md) for a list of well-scoped good first issues and [docs/ROADMAP.md](docs/ROADMAP.md) for longer-term milestones.
 
+## Recognition
+
+Every merged pull request is credited in [CONTRIBUTORS.md](CONTRIBUTORS.md) and
+in the release notes, and issue reports, reviews and discussion count as
+contributions too. [GOVERNANCE.md](GOVERNANCE.md#recognition) has the details.
+
 ## Code of Conduct
 
 Everyone who takes part in this project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
