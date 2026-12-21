@@ -1,6 +1,7 @@
 """Offline checks for review input, output and workflow trust boundaries."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -203,6 +204,26 @@ def test_ci_workflow_distribution_gate_is_pinned_and_read_only():
     assert "distributions" in ci["jobs"]
     assert "dist/*.whl dist/*.tar.gz" in ci_path.read_text()
     _assert_workflow_read_only_and_pinned(ci)
+
+
+def test_release_workflow_is_pinned_and_publishes_only_from_main():
+    if not (REPO / ".github").is_dir():
+        pytest.skip(".github directory is not included in the unpacked source distribution")
+    release_path = REPO / ".github/workflows/release.yml"
+    release_text = release_path.read_text()
+    release = yaml.load(release_text, Loader=yaml.BaseLoader)
+    _assert_workflow_read_only_and_pinned(release)
+    for line in release_text.splitlines():
+        if "uses:" in line:
+            assert re.search(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line), line
+    build_steps = release["jobs"]["build"]["steps"]
+    assert build_steps[0]["uses"].startswith("actions/checkout@")
+    assert build_steps[0]["with"]["fetch-depth"] == "0"
+    runs = [step.get("run", "") for step in build_steps]
+    on_main = next(i for i, run in enumerate(runs) if "--is-ancestor" in run)
+    assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in runs[on_main]
+    assert on_main < next(i for i, run in enumerate(runs) if "pip install" in run)
+    assert release["jobs"]["publish"]["needs"] == "build"
 
 
 def test_credential_in_source_path_is_redacted():

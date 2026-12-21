@@ -939,6 +939,28 @@ def _publish_attempt(directory: Path, attempt: Path, answers: Path, stem: str) -
     checked_path(answers / f"{stem}.failed.json", answers, output=True).unlink(missing_ok=True)
 
 
+def _recorded_fingerprint(answer: Path) -> str | None:
+    """Return the input fingerprint in a non-empty answer's header, ``""`` if it has none.
+
+    Returns ``None`` when ``answer`` is missing or empty, so the brief is still due.
+    """
+    if not answer.is_file() or answer.stat().st_size == 0:
+        return None
+    lines = answer.read_bytes().decode("utf-8", errors="replace").splitlines()
+    if lines[:1] == ["---"]:
+        for line in lines[1:]:
+            if line == "---":
+                break
+            key, _, value = line.partition(": ")
+            if key == "input_fingerprint":
+                try:
+                    found = json.loads(value)
+                except ValueError:
+                    return ""
+                return found if isinstance(found, str) else ""
+    return ""
+
+
 def run_answer(
     brief: Path,
     meta: dict[str, Any],
@@ -1004,6 +1026,12 @@ def run_answer(
     directory = checked_path(answers / ".runs" / brief.stem / fingerprint, answers)
     for suffix in (".md", ".response.json", ".failed.json"):
         checked_path(answers / f"{brief.stem}{suffix}", answers, output=True)
+    # Recorded answers are immutable: changed inputs or a new revision never replace them.
+    recorded = _recorded_fingerprint(answers / f"{brief.stem}.md")
+    kept = f"{brief.stem}: already answered, the recorded answer is kept and not sent again"
+    if recorded is not None and recorded != fingerprint:
+        print(kept)
+        return 0
 
     for previous in sorted(directory.glob("attempt-*.json"), reverse=True):
         data = _read_json(previous)
@@ -1023,6 +1051,9 @@ def run_answer(
                     return 0
             _publish_attempt(directory, previous, answers, brief.stem)
             return 0
+    if recorded is not None:
+        print(kept)
+        return 0
     if contents_fingerprint == baseline_fingerprint:
         print(f"{brief.stem}: inputs match the comparison revision, skipped")
         return 0

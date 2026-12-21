@@ -237,13 +237,58 @@ def test_git_dedup_uses_attachments_and_effective_config(
     assert "workspace_dirty: true" in (queue / "answers/T1.md").read_text()
     assert run(tmp_path, skip_same_as="main") == 0
     assert len(sent) == 1
+    # A recorded answer is kept, so remove it to make the brief due for the next checks.
+    (queue / "answers/T1.md").unlink()
     put(config, '{"system":"changed effective system"}')
     assert run(tmp_path, skip_same_as="main") == 0
     assert len(sent) == 2
     assert len({row["input_fingerprint"] for row in attempts(queue)}) == 2
+    (queue / "answers/T1.md").unlink()
     put(queue / "briefs/T1.md", BRIEF + "\nChanged brief body.\n")
     assert run(tmp_path, skip_same_as="main") == 0
     assert len(sent) == 3
+
+
+def test_answered_brief_is_kept_when_an_attachment_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE] * 2)
+    assert run(tmp_path) == 0
+    assert len(sent) == 1
+    answer = (queue / "answers/T1.md").read_bytes()
+    raw = (queue / "answers/T1.response.json").read_bytes()
+    put(tmp_path / "data/a.txt", "fixed version\n")
+    capsys.readouterr()
+    assert run(tmp_path) == 0
+    assert len(sent) == 1
+    assert (queue / "answers/T1.md").read_bytes() == answer
+    assert (queue / "answers/T1.response.json").read_bytes() == raw
+    assert "T1: already answered" in capsys.readouterr().out
+
+
+def test_answered_brief_is_kept_on_a_new_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE] * 3)
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *args], check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def commit(message: str) -> str:
+        git("add", "-A")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", message)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q", "-b", "main")
+    assert run(tmp_path, revision=commit("brief")) == 0
+    assert len(sent) == 1
+    answer = (queue / "answers/T1.md").read_bytes()
+    assert run(tmp_path, revision=commit("record the answer")) == 0
+    assert run(tmp_path) == 0
+    assert len(sent) == 1
+    assert (queue / "answers/T1.md").read_bytes() == answer
 
 
 def test_busy_429_and_lock_obey_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
