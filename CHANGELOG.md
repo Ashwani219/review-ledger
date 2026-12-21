@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CI pins every GitHub Action to a commit, checks out without saved credentials, lints the workflows with zizmor and reports test coverage.
 - Exit code `3` (busy) now means every model tried was busy. A DNS, TLS or refused-connection failure, a malformed response, or one model that answered or rejected the request makes the brief fail with exit code `1`, so a setup problem is not retried forever.
 - An HTTP `400` or `404` from one model tries the next fallback model.
 - A file error on one brief is reported for that brief, and the queue goes on with the next one.
