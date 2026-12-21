@@ -755,7 +755,8 @@ class GrokQueueTests(unittest.TestCase):
         self.assertEqual(reqs[0].full_url, "https://api.x.ai/v1/responses")
         self.assertEqual(json.loads(reqs[0].data.decode("utf-8"))["model"], "grok-4.7")  # type: ignore[union-attr]
 
-        # 5. A changed brief needs a key for a new send.
+        # 5. A changed, unanswered brief needs a key for a new send.
+        (self.queue / "answers" / "G1.md").unlink()
         (self.queue / "briefs" / "G1.md").write_text("---\nid: G1\n---\nNew prompt.\n", encoding="utf-8")
         rc, reqs, _ = self._run_with_urlopen([], env={"XAI_API_KEY": ""})
         self.assertEqual(rc, 2)
