@@ -1,6 +1,6 @@
 # Roadmap
 
-`review-ledger` 0.2.0 provides the provider-neutral brief runner, the Gemini REST and Grok (xAI) Responses API transports, the structured triage engine (`review-findings/1` and `review-checks/1`), and the unified CLI.
+`review-ledger` 0.2.1 provides the provider-neutral brief runner, the Gemini REST and Grok (xAI) Responses API transports, the structured triage engine (`review-findings/1` and `review-checks/1`), and the unified CLI.
 
 See [ROADMAP.md](../ROADMAP.md) for current good first issues.
 
