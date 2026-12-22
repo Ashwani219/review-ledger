@@ -1086,6 +1086,19 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
         command.add_argument("--legacy", action="store_true", help="allow unbound historical checks records")
 
 
+def _check_distinct_outputs(
+    outputs: Collection[tuple[str, Path | None]], inputs: Collection[Path]
+) -> None:
+    seen = {path.resolve() for path in inputs}
+    for label, output in outputs:
+        if output is None:
+            continue
+        resolved = output.resolve()
+        if resolved in seen:
+            raise FormatError(f"{label} must be distinct from inputs and other outputs")
+        seen.add(resolved)
+
+
 def dispatch(args: argparse.Namespace) -> int:
     """Execute a parsed ``triage`` subcommand."""
     cmd = args.triage_cmd
@@ -1158,12 +1171,17 @@ def dispatch(args: argparse.Namespace) -> int:
             print(terminal_text(f"ok {args.path} {doc['schema']} {doc['review_id']} {n} items sha256 {sha}"))
             return 0
         if cmd == "extract":
+            _check_distinct_outputs([("-o", args.out)], [args.path])
             doc, _ = load(args.path, legacy=args.legacy)
             _atomic_write_text(args.out, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
             print(f"wrote {args.out}")
             return 0
         if cmd == "triage":
             severities = parse_severities(args.escalate_severities)
+            _check_distinct_outputs(
+                [("--md", args.md), ("--json", args.json), ("--sarif", args.sarif)],
+                [args.findings, args.checks],
+            )
             fdoc, fsha = load(args.findings)
             cdoc, csha = load(args.checks, legacy=args.legacy)
             report = triage(
@@ -1181,10 +1199,7 @@ def dispatch(args: argparse.Namespace) -> int:
             report = secrets.clean(report)
             md = secrets.text(render_md(report))
             if args.sarif:
-                target = checked_path(args.sarif, output=True)
-                other_paths = (args.findings, args.checks, args.md, args.json)
-                if any(path and path.resolve() == target for path in other_paths):
-                    raise FormatError("--sarif must be distinct from inputs and other outputs")
+                checked_path(args.sarif, output=True)
                 _atomic_write_text(args.sarif, render_sarif(report))
             if args.md:
                 _atomic_write_text(args.md, md)
