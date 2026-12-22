@@ -231,3 +231,55 @@ def test_credential_in_source_path_is_redacted():
         SecretFilter(ACTION_ENV).check(SYNTHETIC_KEY, source=f"data/{SYNTHETIC_KEY}.txt")
     assert SYNTHETIC_KEY not in str(exc.value)
     assert "data/[REDACTED].txt" in str(exc.value)
+
+
+VALUE = "v" * 24
+GOOGLE_DASH = "AIza" + "A" * 34 + "-"
+
+
+@pytest.mark.parametrize(
+    ("line", "rule"),
+    [
+        (f'api_key = "{VALUE}"', "credential assignment"),
+        (f'GEMINI_API_KEY="{VALUE}"', "credential assignment"),
+        (f"export OPENAI_API_KEY='{VALUE}'", "credential assignment"),
+        (f'STRIPE_API_KEY: "{VALUE}"', "credential assignment"),
+        (f'my_client_secret = "{VALUE}"', "credential assignment"),
+        (f'geminiApiKey: "{VALUE}"', "credential assignment"),
+        (f'{{"SERVICE_ACCESS_TOKEN": "{VALUE}"}}', "credential assignment"),
+        (GOOGLE_DASH, "Google API key pattern"),
+        (f"key {GOOGLE_DASH} here", "Google API key pattern"),
+        (f"'{GOOGLE_DASH}'", "Google API key pattern"),
+        (f"key_{GOOGLE_DASH}", "Google API key pattern"),
+        ("AIza" + "A" * 35 + "-suffix", "Google API key pattern"),
+        (f"{GOOGLE_DASH}_old.txt", "Google API key pattern"),
+        (f"{GOOGLE_DASH}2", "Google API key pattern"),
+        ("xai-" + "a" * 24 + "-_old.txt", "xAI key pattern"),
+    ],
+)
+def test_secret_filter_finds_prefixed_names_and_keys_ending_in_a_dash(line, rule):
+    secrets = SecretFilter({})
+    with pytest.raises(BriefError, match=re.escape(f"({rule})")) as exc:
+        secrets.check(line)
+    assert VALUE not in str(exc.value) and "AIza" not in str(exc.value)
+    cleaned = secrets.text(line)
+    assert "[REDACTED]" in cleaned
+    assert VALUE not in cleaned and "AIza" not in cleaned
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'GEMINI_API_KEY="your-api-key"',
+        'api_key = os.environ["GEMINI_API_KEY"]',
+        'api_key_env = "GEMINI_API_KEY"',
+        "the API key: see the settings page of the provider",
+        "AIza" + "A" * 36,
+        "xAIza" + "A" * 35,
+        "AIza" + "A" * 20,
+    ],
+)
+def test_secret_filter_leaves_ordinary_lines_alone(line):
+    secrets = SecretFilter({})
+    secrets.check(line)
+    assert secrets.text(line) == line
