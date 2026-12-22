@@ -73,6 +73,71 @@ class TerminalTextTests(unittest.TestCase):
         self.assertEqual(triage._inline("a\x1b[2Jb"), "a\ufffd&#91;2Jb")
 
 
+class DistinctOutputTests(unittest.TestCase):
+    """Outputs must never resolve to an input record or another output."""
+    def _records(self, root: Path) -> tuple[Path, Path]:
+        findings = root / "findings.json"
+        checks = root / "checks.json"
+        findings.write_text(json.dumps(FINDINGS), encoding="utf-8")
+        checks.write_text(json.dumps(CHECKS), encoding="utf-8")
+        return findings, checks
+
+    def _run(self, argv: list[str]) -> tuple[int, str]:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            return triage.main(argv), stderr.getvalue()
+
+    def test_triage_outputs_must_not_overwrite_inputs_or_each_other(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            findings, checks = self._records(root)
+            before = (findings.read_bytes(), checks.read_bytes())
+            shared = root / "shared.out"
+            cases = [
+                ["--md", str(findings)],
+                ["--json", str(checks)],
+                ["--md", str(shared), "--json", str(shared)],
+            ]
+            for extra in cases:
+                with self.subTest(extra=extra):
+                    code, stderr = self._run(
+                        ["triage", str(findings), str(checks), *extra]
+                    )
+                    self.assertEqual(code, 1)
+                    self.assertEqual(len(stderr.splitlines()), 1)
+                    self.assertIn("must be distinct", stderr)
+                    self.assertEqual((findings.read_bytes(), checks.read_bytes()), before)
+                    self.assertFalse(shared.exists())
+
+    def test_triage_output_symlink_to_input_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            findings, checks = self._records(root)
+            link = root / "linked" / "findings.json"
+            try:
+                (root / "linked").symlink_to(root, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            before = findings.read_bytes()
+            code, stderr = self._run(
+                ["triage", str(findings), str(checks), "--md", str(link)]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("--md must be distinct", stderr)
+            self.assertEqual(findings.read_bytes(), before)
+
+    def test_extract_output_must_not_overwrite_its_input(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            findings, _ = self._records(root)
+            before = findings.read_bytes()
+            code, stderr = self._run(["extract", str(findings), "-o", str(findings)])
+            self.assertEqual(code, 1)
+            self.assertEqual(len(stderr.splitlines()), 1)
+            self.assertIn("-o must be distinct", stderr)
+            self.assertEqual(findings.read_bytes(), before)
+
+
 class UnknownKeyTests(unittest.TestCase):
     def test_validators_name_an_unknown_key(self) -> None:
         cases = {
