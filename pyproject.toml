@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "review-ledger"
-version = "0.2.1"
+version = "0.2.2"
 description = "Immutable, Git-versioned LLM review briefs and structured multi-reviewer triage."
 readme = "README.md"
 license = "MIT"

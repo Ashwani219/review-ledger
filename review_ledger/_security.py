@@ -16,10 +16,13 @@ from review_ledger.providers import BriefError
 _SECRET = re.compile(
     r"(?P<private_key>(?s:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
     r"(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)))"
-    r"|\b(?:(?P<github>gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
+    # A key may follow "_" and may end in "-" (also right before a word character), so neither
+    # end can be a plain word boundary.
+    r"|(?<![A-Za-z0-9])(?:(?P<github>gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
     r"|(?P<google>AIza[A-Za-z0-9_-]{35})|(?P<xai>xai-[A-Za-z0-9_-]{24,})"
-    r"|(?P<aws>AKIA[A-Z0-9]{16}))\b"
-    r"|(?P<assignment>(?im:\b(?:api[_-]?key|client[_-]?secret|access[_-]?token)\s*[:=]\s*"
+    r"|(?P<aws>AKIA[A-Z0-9]{16}))(?:(?!\w)|(?<=-))"
+    # The name may be part of a longer one (GEMINI_API_KEY, geminiApiKey) or a quoted key.
+    r"|(?P<assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token)[\"']?\s*[:=]\s*"
     r"[\"'][A-Za-z0-9_+./=-]{20,}[\"']))"
 )
 _RULES = {
