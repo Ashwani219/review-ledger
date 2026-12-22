@@ -673,6 +673,7 @@ class GrokProvider:
     api_key_env: str = "XAI_API_KEY"
     default_model_env: str = "XAI_MODEL"
     terms_url: str = TERMS_URL
+    reports_cost: bool = True  # ``cost_in_usd_ticks`` in the usage of an answer.
 
     def __init__(self, api_base: str = API_BASE) -> None:
         """Initialize the Grok provider with an optional API base URL (default ``https://api.x.ai/v1``)."""

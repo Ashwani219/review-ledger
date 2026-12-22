@@ -303,7 +303,7 @@ Run `review-ledger --version` to print the installed version, or pass `-h` to an
 
 | Command | Purpose | Key flags and defaults |
 |---|---|---|
-| `review-ledger brief run` | Send unanswered briefs in `<queue>/briefs/` | `--root .`, `--queue reviews/queue`, `--max 3`, `--only ID`, `--skip-same-as REF`, `--budget-minutes 40`, `--provider gemini\|grok`, `--model ID`, `--config PATH`, `--policy PATH`, `--revision REF`, `--output-dir PATH` |
+| `review-ledger brief run` | Send unanswered briefs in `<queue>/briefs/` | `--root .`, `--queue reviews/queue`, `--max 3`, `--only ID`, `--skip-same-as REF`, `--budget-minutes 40`, `--max-tokens-per-run N`, `--max-cost-usd USD`, `--provider gemini\|grok`, `--model ID`, `--config PATH`, `--policy PATH`, `--revision REF`, `--output-dir PATH` |
 | `review-ledger brief probe` | List accessible models and test text + code execution (needs only the provider's API key) | `--provider gemini\|grok` (default `gemini`), `--extra-model ID` (repeatable), `--budget-minutes 40`, `--out-dir DIR`, `--id ID`, `--json` |
 | `review-ledger triage check PATH...` | Validate one or more Markdown or `.json` records | Positional `paths` (`review-findings/1` or `review-checks/1`) |
 | `review-ledger triage extract PATH -o FILE` | Extract the validated JSON object from a record | `-o` / `--out FILE` (required) |
@@ -351,6 +351,8 @@ Grok (xAI) example ([`examples/config.grok.json`](https://github.com/javadzareei
 | `fallback` | list of strings | `[]` | Brief `fallback:` > `config.json` |
 | `attach_max_chars` | positive integer | `400000` | Brief `attach_max_chars:` > `config.json` > `400000` |
 | `system` | string | built-in neutral reviewer prompt | Brief `system:` > `config.json` > built-in default |
+| `max_tokens_per_run` | positive integer | *(no limit)* | `--max-tokens-per-run` > `config.json` |
+| `max_cost_usd` | positive number | *(no limit)* | `--max-cost-usd` > `config.json` |
 
 > Note: `<queue>/config.json` is strictly validated (unknown keys or wrong types exit `2`). Triage escalation settings (`--escalate-severities` and `--sample-size`) are CLI flags on `triage triage` and `triage scan`, not `<queue>/config.json` keys.
 
@@ -383,6 +385,7 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 |---|---|---|
 | Batch size (`--max`) | `3` briefs / run | Must be `>= 1`; excess due briefs remain queued for the next run |
 | Wall-clock run budget (`--budget-minutes`) | `40` minutes | Must be finite and `>= 0`; requests are skipped with exit `3` if fewer than `30 s` remain (`MIN_REQUEST_TIMEOUT`) |
+| Tokens and cost of a run (`--max-tokens-per-run`, `--max-cost-usd`) | no limit | Checked before each brief, so one brief can pass it ([details](#cost-provider-terms-and-security)) |
 | Provider request timeouts | `600 s` one-piece; `1200 s` total / `240 s` idle streamed | Shared defaults across `gemini` and `grok`, clamped to remaining run budget; probe timeout `120 s`, list timeout `60 s` |
 | Retries per model | `3` tries, max wait `90 s` | Retries HTTP `429` and `5xx`, honoring server `Retry-After` / `retryDelay`; drops/timeouts fall through to next fallback model |
 | `attach_max_chars` | `400,000` chars | Combined length across all files in `attach:` |
@@ -405,6 +408,15 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 ## Cost, provider terms, and security
 
 - **API cost and quota:** Combining large attachments (up to `400,000` characters) with reasoning models, high reasoning effort (`thinking: high` or `xhigh`), and server-side tools (`code_execution: true` / `search: true`) can consume substantial quota or incur significant API charges. On Grok (xAI), reasoning tokens are billed as output tokens, long-context prompts above a model's threshold are billed at higher rates, and server-side tools (`code_interpreter`, `web_search`) carry per-invocation fees in addition to tokens (see [xAI API Pricing](https://docs.x.ai/developers/pricing)); when returned by the API, `usage.cost_in_usd_ticks` is converted to `cost_usd` in `<ID>.md`. When testing, start with smaller attachments, lower `thinking`, and `code_execution: false`.
+- **Limit what one run can use.** `--max-tokens-per-run 200000` stops a run once its requests have used that many tokens.
+  `--max-cost-usd 0.50` does the same with the cost that the provider reports. Only `grok` reports one, so a cost limit
+  refuses `gemini` briefs with exit code `2`.
+  - The limit is checked before each brief, not inside one. The last brief that is sent can pass it, with its retries and
+    fallback models. The other briefs wait for the next run, and the output says why.
+  - Refused, truncated and broken answers count too. After a request without a token count or cost, for example a timeout,
+    nothing more is sent, because the limit can no longer be checked. Only an HTTP error without any answer counts as zero.
+  - A run does not know what earlier runs used, so also set a spending limit in your provider account.
+  - In CI, put the limit on the command line: with `--revision`, `config.json` comes from the reviewed commit.
 - **Gemini terms and data retention.** Where Google's unpaid data-use terms apply,
   submitting sensitive, confidential, or personal material is prohibited. Check billing for
   the actual Cloud project, the applicable data-use terms and the supported region before sending
@@ -449,7 +461,7 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
   The first brief was sent with `<git-sha>` still in it (releases up to 0.2.2 allow that), and the checker copied it. Recorded answers are not edited, so send a new pair of briefs, for example `REV-002` and `CHK-002`, with the output of `git rev-parse HEAD`.
 - **Why was my brief skipped (`no brief is waiting for an answer`)?**
   `brief run` looks in `reviews/queue/briefs/` below the current directory, so start it in the root of your repository or pass `--root`.
-  `brief run` reuses a complete answer for the same input fingerprint, including when it needs to restore the output files. A brief that already has a non-empty `<queue>/answers/<ID>.md` is not sent again, even after its attachments, settings or `--revision` change, so the recorded answer stays as it is; add a new brief to review changed inputs. It also skips briefs with matching fingerprints at `--skip-same-as REF`, files named `README.md`, files outside `--only`, and sends beyond `--max` (default `3`).
+  `brief run` reuses a complete answer for the same input fingerprint, including when it needs to restore the output files. A brief that already has a non-empty `<queue>/answers/<ID>.md` is not sent again, even after its attachments, settings or `--revision` change, so the recorded answer stays as it is; add a new brief to review changed inputs. It also skips briefs with matching fingerprints at `--skip-same-as REF`, files named `README.md`, files outside `--only`, and sends beyond `--max` (default `3`), `--max-tokens-per-run` or `--max-cost-usd`.
 - **`triage triage` or `triage answer` reports an error:**
   Verify argument order for `triage triage` (`<findings>` first, `<checks>` second) and that `checks_review` matches the findings `review_id`. For `triage answer`, ensure the Markdown file ends with a single ```json block and no trailing prose, and that `<git-sha>` was replaced with the real commit hash matching `--commit`. For generated structured records, `triage scan --generated` checks final placement, uniqueness, and the ID in the filename.
 

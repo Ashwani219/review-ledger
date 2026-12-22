@@ -296,6 +296,12 @@ def call_stream(
     return chunks
 
 
+def extract_usage(response: dict[str, Any]) -> dict[str, Any]:
+    """Return the token counts of a merged Gemini response, or ``{}`` when it has none."""
+    usage = response.get("usageMetadata")
+    return usage if isinstance(usage, dict) else {}
+
+
 def merge_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     """Merge streamed Gemini chunks into one ``generateContent``-shaped response dict."""
     parts: list[dict[str, Any]] = []
@@ -408,6 +414,7 @@ class GeminiProvider:
     api_key_env: str = "GEMINI_API_KEY"
     default_model_env: str = "GEMINI_MODEL"
     terms_url: str = TERMS_URL
+    reports_cost: bool = False  # The API reports tokens, never a price.
 
     def __init__(self, api_base: str = API_BASE) -> None:
         """Initialize the Gemini provider with an optional API base URL."""
@@ -493,8 +500,7 @@ class GeminiProvider:
         text, summary = render(merged)
         prompt_fb = merged.get("promptFeedback")
         block_reason = prompt_fb.get("blockReason") if isinstance(prompt_fb, dict) else None
-        usage_raw = merged.get("usageMetadata")
-        usage = usage_raw if isinstance(usage_raw, dict) else {}
+        usage = extract_usage(merged)
         finish = summary.get("finish_reason")
         if block_reason or finish in {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}:
             completion = "refused"

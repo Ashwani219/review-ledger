@@ -64,7 +64,9 @@ Files listed under `attach:` are validated before reading:
 
 Each `brief run` validates `--max >= 1`, finite non-negative `--budget-minutes`, `--root` directory existence, `<queue>/config.json`, and `--skip-same-as` Git ref existence before creating `<queue>/answers/`. API keys are resolved lazily per brief's effective provider, and every model in the fallback chain is pre-validated before the first API call. It processes at most `--max` due briefs per invocation (default `3`; remaining briefs wait for the next run) within `--budget-minutes` (default `40` minutes, `RUN_BUDGET = 2400 s`). Every run computes a monotonic `deadline` and passes it explicitly down the call stack (no module-level mutable globals). Before each attempt, the per-request timeout (Gemini defaults: `600 s` one-piece, `1200 s` streamed total / `240 s` idle) is clamped to `min(desired_timeout, remaining)` whenever `remaining >= MIN_REQUEST_TIMEOUT` (`30 s`). If fewer than `30 s` remain (or if a probe exhausts the budget before probing its first model), the request is not started and exits with status `3` (`BUSY`, recording `"service_busy": true` in `<ID>.failed.json`).
 
-- `0`: success (or no due briefs).
+`--max-tokens-per-run` and `--max-cost-usd` (or `max_tokens_per_run` and `max_cost_usd` in `config.json`; the command line wins) stop a run before the next brief once its finished requests have used that much. Every answer counts, also a refused or truncated one, and so does what a dropped stream reported before it broke. A request whose usage is unknown (a timeout, a dropped connection, an answer without a usage field, a probe) is never counted as free: with a limit set, no further brief is sent after it. An HTTP error without any answer counts as zero. A provider with `reports_cost = False` cannot run under a cost limit. The limits are not part of the input fingerprint, so changing them never sends an answered brief again.
+
+- `0`: success (or no due briefs, or the other briefs wait because of `--max` or a usage limit).
 - `1`: permanent failure (non-`429` 4xx refusal, blocked prompt, truncation, empty answer, malformed response, or a DNS, TLS or refused-connection failure).
 - `2`: invalid brief, bad config, invalid CLI flags/Git ref/probe ID, non-UTF-8 or symlinked brief, missing API key, or a file error on one brief. The queue goes on with the next brief.
 - `3`: every model tried was busy: rate limiting (`429`), transient overload (`500`/`502`/`503`/`504`), a timeout or dropped connection, or an exhausted run budget. One model that answered, rejected the request or could not be reached makes the brief exit `1` instead.
@@ -75,7 +77,7 @@ GitHub Actions `::error::` annotations (with workflow-command escaping for `%`, 
 
 ### Provider interface (`review_ledger/providers/base.py`)
 
-Providers implement the small `Provider` protocol (`name`, `api_key_env`, `default_model_env`, `terms_url`, `send(...)`, `probe(...)`) and return `ProviderResult` or `ProbeResult`. Built-in providers registered in `review_ledger/providers/__init__.py`:
+Providers implement the small `Provider` protocol (`name`, `api_key_env`, `default_model_env`, `terms_url`, `send(...)`, `probe(...)`) and return `ProviderResult` or `ProbeResult`. For the usage limits, a provider module also has `extract_usage(merged)`, which returns `total_tokens` (or Gemini's `totalTokenCount`) and, where the service reports it, `cost_usd`; the class says with `reports_cost` whether that price exists. Built-in providers registered in `review_ledger/providers/__init__.py`:
 
 - **`gemini`** (`review_ledger/providers/gemini.py`): Gemini Developer API (`https://generativelanguage.googleapis.com/v1beta`, `x-goog-api-key` header, `GEMINI_API_KEY`, `GEMINI_MODEL`).
 - **`grok`** (`review_ledger/providers/grok.py`): Grok / xAI Responses API (`https://api.x.ai/v1`, `Authorization: Bearer <XAI_API_KEY>`, `XAI_API_KEY`, `XAI_MODEL`).
