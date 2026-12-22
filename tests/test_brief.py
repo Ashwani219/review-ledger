@@ -1015,9 +1015,9 @@ class AgRlBriefRegressionTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[1]
         for brief_name in ("REV-001.md", "CHK-001.md"):
             raw = (repo / "examples" / "briefs" / brief_name).read_text(encoding="utf-8")
-            uncommented = raw.replace("# model: gemini-2.5-pro", "model: gemini-2.5-pro", 1)
+            uncommented = raw.replace("# model: gemini-3.8-flash", "model: gemini-3.8-flash", 1)
             meta, _ = brief.parse_brief(uncommented)
-            self.assertEqual(meta["model"], "gemini-2.5-pro")
+            self.assertEqual(meta["model"], "gemini-3.8-flash")
 
         meta2, _ = brief.parse_brief(
             "---\n"
