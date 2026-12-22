@@ -1048,6 +1048,15 @@ class AgRlBriefRegressionTests(unittest.TestCase):
                 log=[],
             )
 
+    def test_long_run_of_spaces_in_front_matter_is_read_quickly(self) -> None:
+        # The comment pattern took about half a minute on this line when it also matched the spaces.
+        value = "a" + " " * 100_000 + "b"
+        started = time.monotonic()
+        meta, _ = brief.parse_brief(f"---\nnote: {value}\nmodel: m {' ' * 100_000}# comment\n---\nPrompt\n")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(meta["note"], value)
+        self.assertEqual(meta["model"], "m")
+
     def test_ag_rl_04_render_dynamic_fence_length_for_nested_backticks(self) -> None:
         valid_findings = {
             "schema": "review-findings/1",

@@ -86,7 +86,9 @@ RANK: dict[int, int] = {0: 0, BUSY: 1, 1: 2, 2: 3}
 RUN_BUDGET: float = 40.0 * 60.0  # Default wall-clock budget in seconds
 
 _BLOCK_HEADER_RE = re.compile(r"^([|>])(?:([+-])(\d?)|(\d)([+-]?))?\s*(?:#.*)?$", re.ASCII)
-_UNQUOTED_COMMENT_RE = re.compile(r"(?:^|\s+)#.*$")
+# Looks back at one character only. Matching the spaces before ``#`` as well took quadratic time on a
+# long run of spaces; callers strip what is left.
+_UNQUOTED_COMMENT_RE = re.compile(r"(?:^|(?<=\s))#.*$")
 _DOUBLE_ESCAPES = {
     '"': '"',
     "\\": "\\",
