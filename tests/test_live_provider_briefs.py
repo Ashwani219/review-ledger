@@ -51,8 +51,7 @@ def test_briefs_policies_and_models_come_from_the_quickstart(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
 def test_the_check_runs_in_actions_with_canned_answers(tmp_path):
-    clone, out, bin_dir = tmp_path / "repo", tmp_path / "out", tmp_path / "bin"
-    out.mkdir()
+    clone, bin_dir = tmp_path / "repo", tmp_path / "bin"
     bin_dir.mkdir()
     for directory in ("review_ledger", "examples", "scripts"):
         shutil.copytree(REPO / directory, clone / directory, ignore=shutil.ignore_patterns("__pycache__"))
@@ -60,8 +59,14 @@ def test_the_check_runs_in_actions_with_canned_answers(tmp_path):
     for args in (["init", "-q"], ["add", "."], [*IDENTITY, "commit", "-q", "-m", "t"]):
         subprocess.run(["git", *args], cwd=clone, check=True)
     (tmp_path / "runner.py").write_text(RUNNER, encoding="utf-8")
-    python = bin_dir / "python"  # `python -m review_ledger`, with only the HTTP call replaced
-    python.write_text(f'#!/bin/sh\nshift 2\nexec "{sys.executable}" "{tmp_path / "runner.py"}" "$@"\n')
+    python = bin_dir / "python"  # Runs `python -m review_ledger` with only the HTTP call replaced.
+    python.write_text(
+        f"""#!/bin/sh
+if [ "$1" = -m ]; then shift 2; set -- "{tmp_path / 'runner.py'}" "$@"; fi
+exec "{sys.executable}" "$@"
+""",
+        encoding="utf-8",
+    )
     python.chmod(0o755)
     summary = tmp_path / "summary.md"
     env = {k: v for k, v in os.environ.items() if k not in {"GEMINI_MODEL", "XAI_API_KEY"}} | {
@@ -69,16 +74,15 @@ def test_the_check_runs_in_actions_with_canned_answers(tmp_path):
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(clone),
         "TMPDIR": str(tmp_path),
     }
-    subprocess.run([sys.executable, "scripts/live_provider_briefs.py", out], cwd=clone, env=env, check=True)
 
     result = subprocess.run(
-        ["bash", "scripts/live_provider_check.sh", out],
+        ["bash", "scripts/live_provider_check.sh"],
         cwd=clone, env=env, capture_output=True, text=True, check=False, timeout=60,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::warning::" not in result.stdout
-    models = (out / "models.txt").read_text().split()
+    models = next(tmp_path.glob("live-provider-*/models.txt")).read_text().split()
     report = summary.read_text(encoding="utf-8")
     assert f"- REV-001: answered by `{models[0]}`" in report
     assert f"- CHK-001: answered by `{models[1]}`" in report

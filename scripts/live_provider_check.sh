@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sends the two briefs from live_provider_briefs.py to the real provider. $1 is the directory it wrote to.
+# Sends the two briefs from live_provider_briefs.py to the real provider.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
@@ -9,7 +9,8 @@ if [ -z "${GEMINI_API_KEY:-}" ]; then
   echo "::notice::No GEMINI_API_KEY in the environment live-provider, so nothing was sent."
   exit 0
 fi
-{ read -r first; read -r second; } < "$1/models.txt"
+input="$(python scripts/live_provider_briefs.py)"
+{ read -r first; read -r second; } < "$input/models.txt"
 
 send() { # $1 = brief, $2 = model, $3 = policy
   local status=0
@@ -31,8 +32,8 @@ send() { # $1 = brief, $2 = model, $3 = policy
   echo "- $1: answered by \`$2\`" >> "$summary"
 }
 
-send REV-001 "$first" "$1/policy-1.json"
-send CHK-001 "$second" "$1/policy-2.json"
+send REV-001 "$first" "$input/policy-1.json"
+send CHK-001 "$second" "$input/policy-2.json"
 
 # What a model writes can break the record format. That is worth a look, but it is not a fault of the transport.
 report="$answers/CHK-001.triage.md"

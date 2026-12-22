@@ -1,4 +1,8 @@
-"""Write the quickstart's two briefs, their policies and its model names for the live provider check."""
+"""Write the quickstart's two briefs, their policies and its model names for the live provider check.
+
+The briefs go to the queue. The rest goes to a new temporary directory outside the repository, and its name
+is printed.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,4 +70,6 @@ def write(out: Path, week: int, root: Path = ROOT) -> str:
 
 
 if __name__ == "__main__":
-    print("under review:", write(Path(sys.argv[1]), dt.datetime.now(dt.UTC).isocalendar().week))
+    out = Path(tempfile.mkdtemp(prefix="live-provider-"))
+    print("Under review:", write(out, dt.datetime.now(dt.UTC).isocalendar().week), file=sys.stderr)
+    print(out)
