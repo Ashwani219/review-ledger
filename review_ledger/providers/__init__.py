@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from types import ModuleType
+
 from review_ledger.providers.base import (
     BUSY_STATUS,
     FALLBACK_STATUS,
@@ -38,6 +41,16 @@ def get_provider(name: str = "gemini") -> Provider:
     return cls()
 
 
+def transport_module(name: str) -> ModuleType | None:
+    """Return the module of a registered provider, or ``None`` if ``name`` is not registered.
+
+    It is the module that defines the provider class. Its ``merge_chunks()`` and ``render()`` turn
+    recorded chunks into Markdown, so a stored answer is always read by the adapter that wrote it.
+    """
+    cls = PROVIDERS.get(name)
+    return None if cls is None else sys.modules[cls.__module__]
+
+
 __all__ = [
     "BUSY_STATUS",
     "FALLBACK_STATUS",
@@ -57,5 +70,6 @@ __all__ = [
     "clamp_timeout",
     "get_provider",
     "remaining_seconds",
+    "transport_module",
     "utc_now",
 ]
