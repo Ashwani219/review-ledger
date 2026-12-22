@@ -38,6 +38,7 @@ from review_ledger.providers import BriefError
 
 FINDINGS_SCHEMA = "review-findings/1"
 CHECKS_SCHEMA = "review-checks/1"
+SCAN_SUMMARY_SCHEMA = "review-ledger-scan-summary/1"
 SEVERITIES: tuple[str, ...] = ("critical", "high", "medium", "low", "info")
 FINDING_VERDICTS: tuple[str, ...] = ("defect", "gap", "question", "confirmed")
 CHECK_VERDICTS: tuple[str, ...] = ("agree", "disagree", "cannot_verify")
@@ -692,8 +693,13 @@ def scan(
     root: Path | None = None,
     revision: str | None = None,
     output_dir: Path | None = None,
+    summary: dict[str, Any] | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Validate and pair all review records under ``dirs``. Returns ``(log_lines, errors)``."""
+    """Validate and pair all review records under ``dirs``. Returns ``(log_lines, errors)``.
+
+    When ``summary`` is a dict, it is filled with counts of what the scan found (see
+    ``SCAN_SUMMARY_SCHEMA``), so a caller can report them without parsing the log lines.
+    """
     sev_set = frozenset(escalation_severities)
     unknown_sevs = sorted(sev_set - set(SEVERITIES))
     if unknown_sevs:
@@ -815,6 +821,8 @@ def scan(
 
     written_outputs: dict[Path, Path] = {}
     pending: list[tuple[Path, str]] = []
+    paired = 0
+    escalated = 0
     for path, cdoc, csha in checks.values():
         if cdoc["checks_review"] not in findings:
             lines.append(f"waiting {path}: no findings record {cdoc['checks_review']} yet")
@@ -834,6 +842,8 @@ def scan(
             errors.append(f"{path}: {exc}")
             continue
         c = report["counts"]
+        paired += 1
+        escalated += c["escalated"]
         lines.append(
             f"triage {fdoc['review_id']} x {cdoc['review_id']}: {c['findings']} findings, "
             f"{c['accepted']} accepted, escalated {c['escalated']}"
@@ -861,6 +871,20 @@ def scan(
             if not out.exists() or out.read_text(encoding="utf-8") != md:
                 _atomic_write_text(out, md)
                 lines.append(f"wrote {out}")
+    if summary is not None:
+        summary.clear()
+        summary.update(
+            {
+                "schema": SCAN_SUMMARY_SCHEMA,
+                "records_validated": len(findings) + len(checks),
+                "findings_records": len(findings),
+                "checks_records": len(checks),
+                "paired_triages": paired,
+                "escalated_items": escalated,
+                "known_invalid_matches": len(used),
+                "errors": len(errors),
+            }
+        )
     return lines, errors
 
 
@@ -1052,6 +1076,11 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
     p_scan.add_argument("--revision", help="read records from a resolved Git commit")
     p_scan.add_argument("--output-dir", type=Path, help="approved directory for generated reports")
     p_scan.add_argument(
+        "--summary-json",
+        type=Path,
+        help="write counts of records, pairs, escalations, known-invalid matches and errors as JSON",
+    )
+    p_scan.add_argument(
         "--known",
         type=Path,
         help="known-invalid JSON allowlist, kept outside the repository under review (default: none)",
@@ -1086,6 +1115,24 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
         command.add_argument("--legacy", action="store_true", help="allow unbound historical checks records")
 
 
+def _summary_target(args: argparse.Namespace, known_path: Path | None) -> Path | None:
+    """Check where ``--summary-json`` may write; return that path, or ``None`` if not requested.
+
+    The path gets the same containment and no-link checks as the Markdown reports: below
+    ``--output-dir`` or ``--root`` when one is given, never through a link, never the known-invalid
+    list, and, for a revision scan, never inside the repository that is being read.
+    """
+    if args.summary_json is None:
+        return None
+    base = args.output_dir or args.root
+    target = checked_path(args.summary_json, base, output=True)
+    if known_path is not None and target == known_path.resolve():
+        raise FormatError("--summary-json must be distinct from the known-invalid list")
+    if args.revision and args.root is not None and target.is_relative_to(args.root.resolve()):
+        raise FormatError("--summary-json for a revision scan must be outside the repository")
+    return target
+
+
 def dispatch(args: argparse.Namespace) -> int:
     """Execute a parsed ``triage`` subcommand."""
     cmd = args.triage_cmd
@@ -1117,6 +1164,8 @@ def dispatch(args: argparse.Namespace) -> int:
             known = load_known(checked_path(known_path, args.root)) if known_path else {}
             if known_path:
                 print(f"known-invalid list {known_path}: {len(known)} records")
+            summary_target = _summary_target(args, known_path)
+            summary: dict[str, Any] = {}
             lines, errors = scan(
                 list(args.dirs),
                 args.write,
@@ -1128,7 +1177,11 @@ def dispatch(args: argparse.Namespace) -> int:
                 output_dir=args.output_dir,
                 escalation_severities=severities,
                 sample_size=args.sample_size,
+                summary=summary,
             )
+            if summary_target is not None:
+                _atomic_write_text(summary_target, json.dumps(summary, indent=2) + "\n")
+                lines.append(f"wrote {summary_target}")
         except (FormatError, ValueError, OSError, BriefError) as exc:
             print(terminal_text(f"error {exc}"), file=sys.stderr)
             return 1
