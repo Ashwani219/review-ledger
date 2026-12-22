@@ -159,8 +159,12 @@ class CliTests(unittest.TestCase):
                 self.assertNotIn("model", meta, f"{brief_path.name} should not hardcode model:")
                 resolved = brief.resolve_model(meta, environ={"REVIEW_LEDGER_MODEL": "gemini-2.5-flash"})
                 self.assertEqual(resolved, "gemini-2.5-flash")
-                attached, records = brief.attachments(REPO, meta.get("attach", []), 400_000)
-                self.assertEqual(len(records), len(meta.get("attach", [])))
+                # CHK-001 attaches the answer to REV-001, which exists only after the first run
+                # (test_readme_first_run.py covers it).
+                paths = [p for p in meta.get("attach", []) if p != "reviews/queue/answers/REV-001.md"]
+                self.assertTrue(paths, f"{brief_path.name} should attach a source file")
+                attached, records = brief.attachments(REPO, paths, 400_000)
+                self.assertEqual(len(records), len(paths))
                 if records:
                     self.assertTrue(attached)
 
