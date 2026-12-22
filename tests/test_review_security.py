@@ -223,7 +223,10 @@ def test_release_workflow_is_pinned_and_publishes_only_from_main():
     on_main = next(i for i, run in enumerate(runs) if "--is-ancestor" in run)
     assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in runs[on_main]
     assert on_main < next(i for i, run in enumerate(runs) if "pip install" in run)
-    assert release["jobs"]["publish"]["needs"] == "build"
+    installs = [line.strip() for run in runs for line in run.splitlines() if "pip install" in line]
+    assert installs and all("--require-hashes" in line for line in installs)
+    assert "python -m build --no-isolation" in runs
+    assert release["jobs"]["publish"]["needs"] == ["build", "test"]
 
 
 def test_credential_in_source_path_is_redacted():
