@@ -30,6 +30,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +77,9 @@ KNOWN_KEYS: frozenset[str] = (
     | LIST_KEYS
     | frozenset({"id", "provider", "model", "thinking", "temperature", "system", "mode", "note"})
 )
-CONFIG_KEYS: frozenset[str] = frozenset({"provider", "model", "fallback", "attach_max_chars", "system"})
+CONFIG_KEYS: frozenset[str] = frozenset({
+    "provider", "model", "fallback", "attach_max_chars", "system", "max_tokens_per_run", "max_cost_usd",
+})
 # The commit field of the example briefs while nobody has filled it in.
 UNFILLED_COMMIT = re.compile(r'"commit"\s*:\s*"<git-sha>"')
 DENY_ATTACH = re.compile(r"(^|/)(\.env|secrets/|.*\.key$|.*\.pem$|\.git(/|$))", re.IGNORECASE)
@@ -150,6 +153,86 @@ def _check_deadline(deadline: float | None) -> None:
     remaining = remaining_seconds(deadline)
     if remaining is not None and remaining <= 0:
         raise _BudgetExpired("the run time budget is used up")
+
+
+def _reported(value: Any) -> int | float | None:
+    """Return a usage number as the provider sent it, or ``None`` if it is not a usable amount."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return value if math.isfinite(value) and value >= 0 else None
+    except OverflowError:
+        return None
+
+
+def _reported_tokens(usage: Mapping[str, Any]) -> int | float | None:
+    """Return the total token count under the name that Gemini or the xAI adapter uses."""
+    tokens = _reported(usage.get("totalTokenCount"))
+    return _reported(usage.get("total_tokens")) if tokens is None else tokens
+
+
+def _check_limit(value: Any, name: str, *, whole: bool = False) -> None:
+    """Raise ``BriefError`` unless ``value`` is a finite number above zero."""
+    if not _reported(value) or (whole and not isinstance(value, int)):
+        raise BriefError(f"{name} must be a positive {'integer' if whole else 'number'}")
+
+
+@dataclass
+class _RunUsage:
+    """What the requests of one run used, as far as the providers reported it, and its limits."""
+
+    max_tokens: int | None = None
+    max_cost_usd: float | None = None
+    tokens: float = 0
+    cost_usd: float = 0.0
+    without_tokens: int = 0
+    without_cost: int = 0
+
+    def add(self, usage: Mapping[str, Any]) -> None:
+        """Count one request that may have been billed, noting what its answer did not report."""
+        tokens, cost = _reported_tokens(usage), _reported(usage.get("cost_usd"))
+        self.tokens += tokens or 0
+        self.cost_usd = round(self.cost_usd + (cost or 0.0), 10)  # 0.7 + 0.1 must reach 0.8
+        self.without_tokens += tokens is None
+        self.without_cost += cost is None
+
+    def add_error(self, error: ApiError, provider_name: str) -> None:
+        """Count a failed request: an HTTP error without any answer is free, anything else is not."""
+        usage: Mapping[str, Any] = {}
+        transport = transport_module(provider_name)
+        if transport is not None and error.partial:
+            with contextlib.suppress(ValueError, TypeError, AttributeError, KeyError):
+                usage = transport.extract_usage(transport.merge_chunks(error.partial))
+        if usage or error.partial or error.status == 0:
+            self.add(usage)
+
+    def check_provider(self, provider: Provider) -> None:
+        """Refuse a cost limit for a provider that never reports a cost."""
+        if self.max_cost_usd is not None and getattr(provider, "reports_cost", None) is False:
+            raise BriefError(
+                f"{provider.name} does not report a cost, so the cost limit cannot be checked; "
+                "use --max-tokens-per-run (max_tokens_per_run in config.json) instead"
+            )
+
+    def stop_reason(self) -> str | None:
+        """Say why no further brief may be sent, or return ``None`` while there is room."""
+        if self.max_tokens is not None:
+            if self.tokens >= self.max_tokens:
+                return f"this run used {self.tokens} tokens and its limit is {self.max_tokens}"
+            if self.without_tokens:
+                return (
+                    f"{self.without_tokens} request(s) of this run came back without a token count, "
+                    f"so its limit of {self.max_tokens} tokens cannot be checked"
+                )
+        if self.max_cost_usd is not None:
+            if self.cost_usd >= self.max_cost_usd:
+                return f"this run cost ${self.cost_usd:.6f} and its limit is ${self.max_cost_usd}"
+            if self.without_cost:
+                return (
+                    f"{self.without_cost} request(s) of this run came back without a cost, "
+                    f"so its limit of ${self.max_cost_usd} cannot be checked"
+                )
+        return None
 
 
 def _lock_dir(uid: int) -> Path:
@@ -702,6 +785,10 @@ def _parse_config(path: Path, raw: bytes) -> dict[str, Any]:
         if not isinstance(val, int) or isinstance(val, bool) or val <= 0:
             raise BriefError(f"config {path}: 'attach_max_chars' must be a positive integer")
         validated["attach_max_chars"] = val
+    for key, whole in (("max_tokens_per_run", True), ("max_cost_usd", False)):
+        if key in doc:
+            _check_limit(doc[key], f"config {path}: {key!r}", whole=whole)
+            validated[key] = doc[key]
     return validated
 
 
@@ -888,10 +975,14 @@ def _safe_response(
 
 
 class _AttemptLog(list[dict[str, Any]]):
-    def __init__(self, save: Callable[..., str], clean_chunks: Callable[..., list[dict[str, Any]]]) -> None:
+    def __init__(
+        self, save: Callable[..., str], clean_chunks: Callable[..., list[dict[str, Any]]],
+        count_error: Callable[[ApiError], None],
+    ) -> None:
         super().__init__()
         self.save = save
         self.clean_chunks = clean_chunks
+        self.count_error = count_error
         self.model = ""
         self.recorded_error: ApiError | None = None
         self.transport_settings_sha256: str | None = None
@@ -901,6 +992,7 @@ class _AttemptLog(list[dict[str, Any]]):
 
     def record_error(self, error: ApiError) -> None:
         self.recorded_error = error
+        self.count_error(error)
         chunks = [*(error.partial or []), *error.response]
         self.save(
             self.model, "partial" if error.partial else "failed",
@@ -984,9 +1076,10 @@ def run_answer(
     brief_sha256: str | None = None,
     baseline_fingerprint: str | None = None,
     head_fingerprint: str | None = None,
-    allow_send: Callable[[], bool] | None = None,
+    allow_send: Callable[[Provider], bool] | None = None,
     revision: str | None = None,
     approved_attachments: frozenset[str] = frozenset(),
+    run_usage: _RunUsage | None = None,
 ) -> int:
     """Send one answer-mode brief through ``provider`` and record the result.
 
@@ -1067,7 +1160,7 @@ def run_answer(
             'the brief still has the placeholder "commit": "<git-sha>"; replace <git-sha> with the '
             "commit under review (git rev-parse HEAD). Nothing was sent"
         )
-    if allow_send is not None and not allow_send():
+    if allow_send is not None and not allow_send(active_provider):
         return 0
     if not api_key:
         raise BriefError(f"{active_provider.api_key_env} is not set")
@@ -1105,7 +1198,10 @@ def run_answer(
             rendered, chunks, secrets, provider_name=active_provider.name, merged=merged,
         )
 
-    log = _AttemptLog(save, clean_error_chunks)
+    spent = run_usage if run_usage is not None else _RunUsage()
+    log = _AttemptLog(
+        save, clean_error_chunks, lambda error: spent.add_error(error, active_provider.name),
+    )
     started = time.monotonic()
     result = None
     chosen_model = primary_model
@@ -1179,7 +1275,11 @@ def run_answer(
             if (exc.busy or exc.status in FALLBACK_STATUS) and i + 1 < len(models):
                 continue
             return fail(str(exc))
+        except (ValueError, OSError):
+            spent.add({})  # the request may have been answered before the adapter failed
+            raise
 
+        spent.add(candidate.usage if isinstance(candidate.usage, dict) else {})
         finish = candidate.summary.get("finish_reason")
         completion = candidate.completion or (
             "refused" if candidate.block_reason else
@@ -1387,6 +1487,8 @@ def run_queue(
     only: str | None = None,
     skip_same_as: str | None = None,
     budget_minutes: float = RUN_BUDGET / 60.0,
+    max_tokens_per_run: int | None = None,
+    max_cost_usd: float | None = None,
     provider_name: str | None = None,
     model: str | None = None,
     config_path: Path | None = None,
@@ -1397,13 +1499,25 @@ def run_queue(
     sleep: Callable[[float], None] | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> int:
-    """Process due briefs in ``root / queue_rel`` within ``budget_minutes``."""
+    """Process due briefs in ``root / queue_rel`` within ``budget_minutes``.
+
+    ``max_tokens_per_run`` and ``max_cost_usd`` win over the same keys in ``config.json``. They are
+    checked before each brief, so the last brief that is sent can pass the limit.
+    """
     env = os.environ if environ is None else environ
     if isinstance(max_briefs, bool) or max_briefs < 1:
         report_error("--max must be at least 1", environ=env)
         return 2
     if not math.isfinite(budget_minutes) or budget_minutes < 0:
         report_error("--budget-minutes must be a finite non-negative number", environ=env)
+        return 2
+    try:
+        if max_tokens_per_run is not None:
+            _check_limit(max_tokens_per_run, "--max-tokens-per-run", whole=True)
+        if max_cost_usd is not None:
+            _check_limit(max_cost_usd, "--max-cost-usd")
+    except BriefError as exc:
+        report_error(str(exc), environ=env)
         return 2
     unattended = bool(env.get("GITHUB_ACTIONS"))
     secrets = SecretFilter(env)
@@ -1492,12 +1606,20 @@ def run_queue(
         status = 0
         sent = 0
         deferred = 0
+        usage_stop: str | None = None
+        run_usage = _RunUsage(
+            max_tokens=config.get("max_tokens_per_run") if max_tokens_per_run is None else max_tokens_per_run,
+            max_cost_usd=config.get("max_cost_usd") if max_cost_usd is None else max_cost_usd,
+        )
 
-        def allow_send() -> bool:
-            nonlocal sent, deferred
-            if sent == max_briefs:
+        def allow_send(brief_provider: Provider) -> bool:
+            nonlocal sent, deferred, usage_stop
+            if sent < max_briefs:
+                usage_stop = run_usage.stop_reason()
+            if sent == max_briefs or usage_stop:
                 deferred += 1
                 return False
+            run_usage.check_provider(brief_provider)
             sent += 1
             return True
 
@@ -1547,10 +1669,11 @@ def run_queue(
                         continue
                     if baseline and _git_file(root, baseline, brief, deadline) == brief_bytes:
                         continue
-                    if not allow_send():
+                    if not allow_send(active_provider):
                         continue
                     if not brief_key:
                         raise BriefError(f"{active_provider.api_key_env} is not set")
+                    run_usage.add({})  # a probe sends many small requests and does not add them up
                     code = run_probe(
                         brief,
                         meta,
@@ -1592,6 +1715,7 @@ def run_queue(
                         allow_send=allow_send,
                         revision=revision,
                         approved_attachments=approved,
+                        run_usage=run_usage,
                     )
             except _BudgetExpired as exc:
                 print(f"{brief.stem}: BUSY (send again later) {terminal_text(str(exc))}")
@@ -1604,7 +1728,8 @@ def run_queue(
                 continue
             status = max(status, code, key=RANK.__getitem__)
         if deferred:
-            print(f"{deferred} more brief(s) wait for the next run")
+            why = f": {usage_stop}" if usage_stop else ""
+            print(f"{deferred} more brief(s) wait for the next run{why}")
         elif status == 0 and sent == 0:
             report_none_due()
         return status
@@ -1751,6 +1876,18 @@ def register_subparsers(subparsers: argparse._SubParsersAction[argparse.Argument
         default=RUN_BUDGET / 60.0,
         help="wall-clock budget in minutes for this run (default: 40)",
     )
+    p_run.add_argument(
+        "--max-tokens-per-run",
+        type=int,
+        metavar="N",
+        help="send no further brief once this run has used N tokens (default: no limit)",
+    )
+    p_run.add_argument(
+        "--max-cost-usd",
+        type=float,
+        metavar="USD",
+        help="send no further brief once this run has cost USD, as reported by the provider (grok only)",
+    )
     p_run.add_argument("--provider", help=f"default provider name (default: {DEFAULT_PROVIDER})")
     p_run.add_argument("--model", help="default model ID when a brief omits 'model:'")
     p_run.add_argument("--config", type=Path, help="optional JSON config file path")
@@ -1789,6 +1926,8 @@ def dispatch(args: argparse.Namespace) -> int:
             only=args.only,
             skip_same_as=args.skip_same_as,
             budget_minutes=args.budget_minutes,
+            max_tokens_per_run=args.max_tokens_per_run,
+            max_cost_usd=args.max_cost_usd,
             provider_name=args.provider,
             model=args.model,
             config_path=args.config,
