@@ -58,6 +58,71 @@ def test_attachment_requires_external_approval(tmp_path, monkeypatch):
     assert not sent
 
 
+def deny_queue(root: Path, monkeypatch, patterns: object, attached: str) -> tuple[Path, list[str], Path]:
+    """Queue a brief that attaches ``attached``, approved by policy, with ``extra_deny_attach`` set."""
+    queue, sent = offline_queue(root, monkeypatch, [RESPONSE])
+    put(root / attached, "synthetic fixture\n")
+    put(queue / "briefs/T1.md", BRIEF.replace("data/a.txt", attached))
+    put(queue / "config.json", json.dumps({"extra_deny_attach": patterns}))
+    policy = put(root.with_suffix(".policy.json"), json.dumps({"attachments": [attached]}))
+    return queue, sent, policy
+
+
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize(("pattern", "attached", "denied"), [
+    (r"\.csv$", "data/export.csv", True),
+    (r"\.csv$", "data/2026/q4/export.CSV", True),
+    (r"(^|/)customers/", "customers/a.txt", True),
+    (r"(^|/)customers/", "data/eu/customers/north/a.txt", True),
+    (r"^data/private/", "data/private/deep/a.txt", True),
+    (r"(^|/)customers/", "data/customers.txt", False),
+    (r"^private/", "data/private/a.txt", False),
+])
+def test_extra_deny_patterns_match_nested_paths(
+    tmp_path, monkeypatch, capsys, pattern, attached, denied, committed,
+):
+    root = tmp_path / "repo"
+    _, sent, policy = deny_queue(root, monkeypatch, [r"\.never$", pattern], attached)
+    revision = commit_snapshot(root) if committed else None
+    env = {"GEMINI_API_KEY": SYNTHETIC_KEY}
+    result = brief.run_queue(root=root, policy_path=policy, revision=revision, environ=env)
+    err = capsys.readouterr().err
+    assert (result, len(sent)) == ((2, 0) if denied else (0, 1)), err
+    assert ("attach path not allowed by extra_deny_attach" in err) is denied
+
+
+@pytest.mark.parametrize("patterns", [[], [r"\.csv$"]])
+@pytest.mark.parametrize("attached", [".env", "config/secrets/a.txt", "deep/er/server.key", "certs/a.pem"])
+def test_extra_deny_patterns_keep_the_builtin_deny_list(tmp_path, monkeypatch, capsys, patterns, attached):
+    root = tmp_path / "repo"
+    _, sent, policy = deny_queue(root, monkeypatch, patterns, attached)
+    assert brief.run_queue(root=root, policy_path=policy, environ={"GEMINI_API_KEY": SYNTHETIC_KEY}) == 2
+    assert not sent
+    assert "attach path not allowed: " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("patterns", [
+    ["("], [r"\.csv$", "[a-"], ["a{99999999999999999999}"], [""], [" "], [1], [None], r"\.csv$", None, {},
+])
+def test_invalid_extra_deny_patterns_stop_the_run(tmp_path, monkeypatch, capsys, patterns):
+    root = tmp_path / "repo"
+    _, sent, policy = deny_queue(root, monkeypatch, patterns, "data/a.txt")
+    assert brief.run_queue(root=root, policy_path=policy, environ={"GEMINI_API_KEY": SYNTHETIC_KEY}) == 2
+    assert not sent
+    assert "'extra_deny_attach' must be" in capsys.readouterr().err
+
+
+def test_brief_denied_at_the_comparison_revision_is_sent_once_allowed(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    queue, sent, policy = deny_queue(root, monkeypatch, ["^data/"], "data/a.txt")
+    base = commit_snapshot(root)
+    env = {"GEMINI_API_KEY": SYNTHETIC_KEY}
+    assert brief.run_queue(root=root, policy_path=policy, skip_same_as=base, environ=env) == 2
+    put(queue / "config.json", '{"extra_deny_attach": []}')
+    assert brief.run_queue(root=root, policy_path=policy, skip_same_as=base, environ=env) == 0
+    assert len(sent) == 1
+
+
 def test_revision_reads_committed_brief_and_attachment_with_tools_off(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     queue, _ = offline_queue(root, monkeypatch, [])
