@@ -113,9 +113,9 @@ class DistinctOutputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             findings, checks = self._records(root)
-            link = root / "report.md"
+            link = root / "linked" / "findings.json"
             try:
-                link.symlink_to(findings)
+                (root / "linked").symlink_to(root, target_is_directory=True)
             except OSError:
                 self.skipTest("symlinks unavailable")
             before = findings.read_bytes()
