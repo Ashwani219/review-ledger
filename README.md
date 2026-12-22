@@ -415,6 +415,8 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
     fallback models. The other briefs wait for the next run, and the output says why.
   - Refused, truncated and broken answers count too. After a request without a token count or cost, for example a timeout,
     nothing more is sent, because the limit can no longer be checked. Only an HTTP error without any answer counts as zero.
+    If a provider charges for a request that it refuses with an error, a cost limit does not see that fee. xAI lists a fee
+    for requests that it stops under its usage guidelines (see [xAI API Pricing](https://docs.x.ai/developers/pricing)).
   - A run does not know what earlier runs used, so also set a spending limit in your provider account.
   - In CI, put the limit on the command line: with `--revision`, `config.json` comes from the reviewed commit.
 - **Gemini terms and data retention.** Where Google's unpaid data-use terms apply,
