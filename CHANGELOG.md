@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.2.2 (2026-12-22)
+
+More API keys are found before anything is sent to a provider, and the report commands no longer overwrite their own inputs. A long placeholder can now stop a brief or a triage run, see the first two entries.
+
+- Security: the credential check before sending also finds quoted keys under longer names, such as `GEMINI_API_KEY="..."`, `geminiApiKey` or a quoted JSON name, and Google keys that end in a dash. A long placeholder such as `OPENAI_API_KEY="your-openai-api-key-goes-here"` is refused too; shorten it or leave the file out.
+- The same check reads findings and checks records, so `triage check` and `triage scan` can refuse a record that quotes such a line and that they accepted before.
+- `triage --md`, `--json` and `--sarif` and `extract -o` refuse an output path that resolves to an input record or another output, including through a symlink, before writing anything.
+- The random spot-check draws only from findings that would otherwise be accepted, and the report says when there was none. Reports of the same records can name a different finding than before, and count one accepted finding fewer.
+- `triage scan` accepts a `--known` list outside the `--root` tree, so the two flags work together.
+- `triage scan` can write a JSON summary of record, pairing, escalation, known-invalid and error counts with `--summary-json PATH`.
+
 ## 0.2.1 (2026-12-22)
 
 Answers you already paid for are kept, and exit codes and output are stricter. If a script retries on exit code `3`, read the second and third entries.

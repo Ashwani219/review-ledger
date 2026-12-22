@@ -33,6 +33,15 @@ Maintainer: [@javadzareei](https://github.com/javadzareei)
 - [@mahdi-taghi](https://github.com/mahdi-taghi)
   - [#50](https://github.com/javadzareei/review-ledger/pull/50) Treat the revision in same\_as as a Git operand
   - [#51](https://github.com/javadzareei/review-ledger/pull/51) Add JSON stdout to brief probe
+- [@nosmile99](https://github.com/nosmile99)
+  - [#65](https://github.com/javadzareei/review-ledger/pull/65) Load the known-invalid list outside the scan root
+- [@AnandPandey](https://github.com/AnandPandey)
+  - [#67](https://github.com/javadzareei/review-ledger/pull/67) ci: check built wheel and sdist for cache and development files
+  - [#68](https://github.com/javadzareei/review-ledger/pull/68) Add --summary-json to triage scan
+- [@dantebo3010](https://github.com/dantebo3010)
+  - [#70](https://github.com/javadzareei/review-ledger/pull/70) fix(triage): refuse outputs that overwrite inputs
+- [@mdabydeen](https://github.com/mdabydeen)
+  - [#55](https://github.com/javadzareei/review-ledger/pull/55) Ignore local env and editor files
 
 ## Issues and reviews
 
