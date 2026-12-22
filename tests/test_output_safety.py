@@ -101,7 +101,7 @@ class DistinctOutputTests(unittest.TestCase):
             for extra in cases:
                 with self.subTest(extra=extra):
                     code, stderr = self._run(
-                        ["triage", "--findings", str(findings), "--checks", str(checks), *extra]
+                        ["triage", str(findings), str(checks), *extra]
                     )
                     self.assertEqual(code, 1)
                     self.assertEqual(len(stderr.splitlines()), 1)
@@ -120,7 +120,7 @@ class DistinctOutputTests(unittest.TestCase):
                 self.skipTest("symlinks unavailable")
             before = findings.read_bytes()
             code, stderr = self._run(
-                ["triage", "--findings", str(findings), "--checks", str(checks), "--md", str(link)]
+                ["triage", str(findings), str(checks), "--md", str(link)]
             )
             self.assertEqual(code, 1)
             self.assertIn("--md must be distinct", stderr)
