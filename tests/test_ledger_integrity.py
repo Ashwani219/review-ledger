@@ -314,3 +314,51 @@ def test_response_reads_check_one_absolute_deadline(monkeypatch: pytest.MonkeyPa
     assert next(blocks) == b"chunk"
     with pytest.raises(TimeoutError, match="deadline"):
         next(blocks)
+
+
+def test_a_brief_with_the_commit_placeholder_is_not_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The checker copies the commit, so a placeholder would waste two paid answers."""
+    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE])
+    subject = '\n- `subject`: `{"commit": "%s", "files": ["data/a.txt"]}`\n'
+    put(queue / "briefs/T1.md", BRIEF + subject % "<git-sha>")
+    assert run(tmp_path) == 2
+    assert not sent
+    assert "git rev-parse HEAD" in capsys.readouterr().err
+
+    put(queue / "briefs/T1.md", BRIEF + subject % "d069a6f")
+    assert run(tmp_path) == 0
+    assert len(sent) == 1
+
+
+def test_run_says_where_the_answer_is_and_when_nothing_is_due(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE])
+    assert run(tmp_path) == 0
+    out = capsys.readouterr().out
+    assert f"wrote {queue.resolve() / 'answers' / 'T1.md'}" in out
+    assert "no brief is waiting" not in out
+
+    assert run(tmp_path) == 0
+    assert f"no brief is waiting for an answer in {queue.resolve() / 'briefs'}" in capsys.readouterr().out
+    assert run(tmp_path, only="T2") == 0
+    assert "(--only T2)" in capsys.readouterr().out
+    assert len(sent) == 1
+
+
+def test_attachment_errors_name_the_file_and_the_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "repo"
+    _, sent = offline_queue(root, monkeypatch, [])
+    assert brief.run_queue(root=root, environ={}) == 2
+    error = capsys.readouterr().err
+    assert "'data/a.txt'" in error and "--policy" in error
+
+    put(tmp_path / "policy.json", '{"attachments":["data/a.txt"]}')
+    monkeypatch.chdir(root)
+    assert brief.run_queue(root=Path("."), policy_path=Path("../policy.json"), environ={}) == 2
+    assert "absolute path" in capsys.readouterr().err
+    assert not sent

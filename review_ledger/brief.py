@@ -77,6 +77,8 @@ KNOWN_KEYS: frozenset[str] = (
     | frozenset({"id", "provider", "model", "thinking", "temperature", "system", "mode", "note"})
 )
 CONFIG_KEYS: frozenset[str] = frozenset({"provider", "model", "fallback", "attach_max_chars", "system"})
+# The commit placeholder of the example briefs, as it stands in the JSON the reviewer copies.
+COMMIT_PLACEHOLDER = '"<git-sha>"'
 DENY_ATTACH = re.compile(r"(^|/)(\.env|secrets/|.*\.key$|.*\.pem$|\.git(/|$))", re.IGNORECASE)
 
 BUSY: int = 3
@@ -589,7 +591,10 @@ def attachments(
         if Path(rel).is_absolute() or ".." in Path(rel).parts or DENY_ATTACH.search(rel):
             raise BriefError(f"attach path not allowed: {rel!r}")
         if approved is not None and rel not in approved:
-            raise BriefError("attachment is absent from the approved policy")
+            raise BriefError(
+                f"attachment is not approved: {rel!r}; list it under \"attachments\" in a JSON file "
+                "outside the repository and pass that file with --policy"
+            )
         if revision is not None:
             data = _git_file(root, revision, root / rel, deadline)
             if data is None:
@@ -1056,6 +1061,12 @@ def run_answer(
     if contents_fingerprint == baseline_fingerprint:
         print(f"{brief.stem}: inputs match the comparison revision, skipped")
         return 0
+    if COMMIT_PLACEHOLDER in prompt:
+        # The checker copies this value, and checks without a real commit cannot be paired later.
+        raise BriefError(
+            f"the brief still has the placeholder {COMMIT_PLACEHOLDER}; replace it with the commit "
+            "under review (git rev-parse HEAD). Nothing was sent"
+        )
     if allow_send is not None and not allow_send():
         return 0
     if not api_key:
@@ -1258,6 +1269,7 @@ def run_answer(
         f"{brief.stem}: answered by {fields['model_version']} "
         f"({result.summary.get('finish_reason')}), {total_tokens} tokens{cost_note}"
     )))
+    print(terminal_text(secrets.text(f"wrote {answers / brief.name}")))
     return 0
 
 
@@ -1401,6 +1413,11 @@ def run_queue(
     deadline = time.monotonic() + budget_minutes * 60.0
     baseline = None
     workspace_base = None
+
+    def report_none_due() -> None:
+        only_note = f" (--only {only})" if only else ""
+        print(terminal_text(secrets.text(f"no brief is waiting for an answer in {briefs_dir}{only_note}")))
+
     try:
         root = checked_path(root)
         if not root.is_dir():
@@ -1450,7 +1467,7 @@ def run_queue(
                     raw_head = None
                 workspace_base = raw_head.decode("ascii").strip() if raw_head else None
         if not due:
-            print("no brief is waiting for an answer")
+            report_none_due()
             return 0
     except _BudgetExpired:
         return BUSY
@@ -1588,6 +1605,8 @@ def run_queue(
             status = max(status, code, key=RANK.__getitem__)
         if deferred:
             print(f"{deferred} more brief(s) wait for the next run")
+        elif status == 0 and sent == 0:
+            report_none_due()
         return status
 
 

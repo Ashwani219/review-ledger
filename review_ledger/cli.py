@@ -13,6 +13,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="review-ledger",
         description="Git-versioned LLM review briefs and structured multi-reviewer triage.",
+        epilog="First steps, with and without an API key: "
+        "https://github.com/javadzareei/review-ledger#quickstart",
     )
     parser.add_argument(
         "--version",
