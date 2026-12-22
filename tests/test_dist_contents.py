@@ -104,27 +104,57 @@ class DistContentsTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             wheel = self.write_wheel(Path(tmp), ["pkg/__init__.py", "pkg-0.1.dist-info/METADATA"])
             sdist = self.write_sdist(Path(tmp), ["pkg-0.1/PKG-INFO", "pkg-0.1/pkg/__init__.py"])
-            self.assertEqual(self.mod.main([str(wheel), str(sdist)]), 0)
+            self.assertEqual(self.mod.main([str(wheel), str(sdist)], base=Path(tmp)), 0)
 
     def test_wheel_with_a_cache_file_fails(self) -> None:
         with TemporaryDirectory() as tmp:
             wheel = self.write_wheel(Path(tmp), ["pkg/__init__.py", "pkg/__pycache__/x.pyc"])
-            self.assertEqual(self.mod.main([str(wheel)]), 1)
+            self.assertEqual(self.mod.main([str(wheel)], base=Path(tmp)), 1)
 
     def test_sdist_with_a_development_file_fails(self) -> None:
         with TemporaryDirectory() as tmp:
             sdist = self.write_sdist(Path(tmp), ["pkg-0.1/PKG-INFO", "pkg-0.1/.github/workflows/ci.yml"])
-            self.assertEqual(self.mod.main([str(sdist)]), 1)
+            self.assertEqual(self.mod.main([str(sdist)], base=Path(tmp)), 1)
 
     def test_no_archives_and_unreadable_archives_are_errors(self) -> None:
         self.assertEqual(self.mod.main([]), 2)
         with TemporaryDirectory() as tmp:
             bad = Path(tmp) / "broken.whl"
             bad.write_bytes(b"not a zip file")
-            self.assertEqual(self.mod.main([str(bad)]), 2)
+            self.assertEqual(self.mod.main([str(bad)], base=Path(tmp)), 2)
             other = Path(tmp) / "notes.txt"
             other.write_text("x")
-            self.assertEqual(self.mod.main([str(other)]), 2)
+            self.assertEqual(self.mod.main([str(other)], base=Path(tmp)), 2)
+
+    def test_archives_outside_the_base_folder_are_refused(self) -> None:
+        with TemporaryDirectory() as outer, TemporaryDirectory() as inner:
+            wheel = self.write_wheel(Path(outer), ["pkg/__init__.py"])
+            self.assertEqual(self.mod.main([str(wheel)], base=Path(inner)), 2)
+            self.assertEqual(self.mod.main([str(wheel)], base=Path(outer)), 0)
+
+    def test_dot_dot_paths_that_leave_the_base_folder_are_refused(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base"
+            base.mkdir()
+            self.write_wheel(Path(tmp), ["pkg/__init__.py"])
+            escaping = base / ".." / "demo-0.1-py3-none-any.whl"
+            self.assertEqual(self.mod.main([str(escaping)], base=base), 2)
+
+    def test_missing_files_and_directories_are_refused(self) -> None:
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "folder.whl").mkdir()
+            self.assertEqual(self.mod.main([str(Path(tmp) / "gone.whl")], base=Path(tmp)), 2)
+            self.assertEqual(self.mod.main([str(Path(tmp) / "folder.whl")], base=Path(tmp)), 2)
+
+    def test_links_are_refused(self) -> None:
+        with TemporaryDirectory() as tmp:
+            wheel = self.write_wheel(Path(tmp), ["pkg/__init__.py"])
+            link = Path(tmp) / "link.whl"
+            try:
+                link.symlink_to(wheel)
+            except (OSError, NotImplementedError):
+                self.skipTest("this system does not allow creating links")
+            self.assertEqual(self.mod.main([str(link)], base=Path(tmp)), 2)
 
 
 if __name__ == "__main__":

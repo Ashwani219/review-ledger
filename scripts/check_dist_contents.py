@@ -5,8 +5,9 @@ Usage: ``python scripts/check_dist_contents.py dist/*``
 Each argument is a ``.whl`` or ``.tar.gz`` file. The script lists the members of
 every archive and exits with 1 if any member is a cache, a temporary file, a
 local environment file or a development-only file. It exits with 2 when it is
-given nothing to check, so a CI step cannot pass without looking at anything.
-Standard library only.
+given nothing to check, or an archive that is a link, a directory, missing,
+unreadable or outside the current directory, so a CI step cannot pass without
+looking at anything. Standard library only.
 """
 
 from __future__ import annotations
@@ -96,6 +97,24 @@ def forbidden_members(members: Iterable[str]) -> list[tuple[str, str]]:
     return found
 
 
+def checked_archive(path: Path, base: Path | None = None) -> Path:
+    """Return the real path of ``path`` if it is a regular file below ``base``.
+
+    ``base`` defaults to the current directory, where CI builds ``dist/``. A
+    link, a directory, a missing file or a path outside ``base`` is refused, so
+    a mistyped or hostile argument is never opened.
+    """
+    root = (Path.cwd() if base is None else base).resolve()
+    if path.is_symlink():
+        raise ValueError(f"is a link, not a regular file: {path}")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"is outside {root}: {path}")
+    if not resolved.is_file():
+        raise ValueError(f"is not a regular file: {path}")
+    return resolved
+
+
 def archive_members(path: Path) -> list[str]:
     """List the member names of a wheel (``.whl``) or a source archive (``.tar.gz``)."""
     if path.suffix == ".whl":
@@ -107,8 +126,11 @@ def archive_members(path: Path) -> list[str]:
     raise ValueError(f"not a wheel or a .tar.gz source archive: {path}")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Check every archive named on the command line; return the exit code."""
+def main(argv: Sequence[str] | None = None, base: Path | None = None) -> int:
+    """Check every archive named on the command line; return the exit code.
+
+    Archives must be regular files below ``base`` (default: the current directory).
+    """
     paths = [Path(arg) for arg in (sys.argv[1:] if argv is None else argv)]
     if not paths:
         print("check_dist_contents: no archives given", file=sys.stderr)
@@ -116,7 +138,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     status = 0
     for path in paths:
         try:
-            members = archive_members(path)
+            members = archive_members(checked_archive(path, base))
         except (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError) as error:
             print(f"{path}: cannot read: {error}", file=sys.stderr)
             return 2
