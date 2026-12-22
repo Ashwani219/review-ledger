@@ -171,7 +171,7 @@ policy="$(mktemp)"
 printf '%s\n' '{"provider":"gemini","attachments":["review_ledger/triage.py"]}' > "$policy"
 
 export GEMINI_API_KEY="your-api-key"
-export REVIEW_LEDGER_MODEL="gemini-2.5-flash"
+export REVIEW_LEDGER_MODEL="gemini-3.8-flash"
 
 # Send due briefs in reviews/queue/briefs/
 review-ledger brief run --root . --queue reviews/queue --policy "$policy"
@@ -270,9 +270,9 @@ Gemini example ([`examples/config.json`](https://github.com/javadzareei/review-l
 ```json
 {
   "provider": "gemini",
-  "model": "gemini-2.5-flash",
+  "model": "gemini-3.8-flash",
   "fallback": [
-    "gemini-2.5-pro"
+    "gemini-3.5-flash-lite"
   ],
   "attach_max_chars": 400000,
   "system": "You are an independent technical reviewer. Answer only the task in the prompt."
