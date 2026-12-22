@@ -17,6 +17,7 @@ Here is the triage for a sample review (4 findings, 1 new finding from the check
 | Id | Severity | Claim | Checker | Why you see it |
 | --- | --- | --- | --- | --- |
 | REV-001-F1 | high | Retry loop ignores Retry-After header on 503 | disagree | reviewers disagree |
+| REV-001-F2 | low | Default timeout comment says 30s, code uses 60s | agree | random spot-check |
 | REV-001-F4 | info | Public API change needs a minor version bump | agree | marked decision-relevant |
 | CHK-001-N1 | medium | No upper bound on backoff when Retry-After exceeds the run budget | new | raised by the checker |
 
@@ -65,10 +66,9 @@ The offline quickstart below uses the example records in the repository, so clon
 ```bash
 git clone https://github.com/javadzareei/review-ledger.git
 cd review-ledger
-
-# Or editable install with dev tools (pytest, ruff)
-python -m pip install -e ".[dev]"
 ```
+
+To work on `review-ledger` itself, see [CONTRIBUTING.md](https://github.com/javadzareei/review-ledger/blob/main/CONTRIBUTING.md) for the editable install.
 
 ## Quickstart
 
@@ -77,11 +77,11 @@ python -m pip install -e ".[dev]"
 From the cloned repository root:
 
 ```bash
-# Validate schema conformance of one or more findings/checks records
-review-ledger triage check examples/records/REV-001.findings.md examples/records/CHK-001.checks.md
-
 # Pair findings (first) with checks (second) and print a Markdown triage report
 review-ledger triage triage examples/records/REV-001.findings.md examples/records/CHK-001.checks.md
+
+# Validate schema conformance of one or more findings/checks records
+review-ledger triage check examples/records/REV-001.findings.md examples/records/CHK-001.checks.md
 
 # Recursively scan a directory, validate records, and pair checks with findings
 review-ledger triage scan examples/records
@@ -90,30 +90,7 @@ review-ledger triage scan examples/records
 review-ledger triage answer examples/records/REV-001.findings.md --id REV-001 --commit a1b2c3d
 ```
 
-**Why `triage triage`, and how the commands differ:**
-- `review-ledger` groups subcommands under `brief` and `triage`, so `review-ledger triage triage <findings> <checks>` invokes the `triage` pairing subcommand inside the `triage` command group (not a typo).
-- `triage check` validates that one or more files conform to `review-findings/1` or `review-checks/1` (for Markdown files with multiple schema blocks, it checks the last one).
-- `triage answer` is stricter: for Markdown records it requires **exactly one** schema block with **no non-whitespace text after it**, and it verifies `--id` (and optionally `--commit`, a >= 7-character hex prefix of `subject.commit` for findings records).
-
-#### Export to GitHub Code Scanning
-
-```bash
-review-ledger triage triage examples/records/REV-001.findings.md examples/records/CHK-001.checks.md --sarif review.sarif
-```
-
-`--sarif FILE` writes a SARIF 2.1.0 file alongside any `--json` or `--md` output. Markdown still
-prints unless you use `--md`. Nothing is uploaded. Review the claims before sharing the file.
-
-Each original and checker-added finding appears once, including disagreements. The rule ID is
-`review-ledger/<finding verdict>`; critical/high map to `error`, medium to `warning`, and low/info
-to `note`. The message includes the check status; result properties retain the finding ID, severity
-and escalation reasons. Repository-relative paths preserve line numbers and inclusive ranges.
-`none`, absolute paths and parent traversal produce results without a source location, so they
-cannot be annotated inline. The example records refer to fictional source files.
-
-#### Sample triage output
-
-Running `review-ledger triage triage examples/records/REV-001.findings.md examples/records/CHK-001.checks.md` produces (also saved at [`examples/answers/CHK-001.triage.md`](https://github.com/javadzareei/review-ledger/blob/main/examples/answers/CHK-001.triage.md)):
+The first command prints this report (also saved at [`examples/answers/CHK-001.triage.md`](https://github.com/javadzareei/review-ledger/blob/main/examples/answers/CHK-001.triage.md)). The records are examples and the source files they name do not exist:
 
 ```markdown
 # Triage of REV-001 checked by CHK-001
@@ -144,11 +121,25 @@ Running `review-ledger triage triage examples/records/REV-001.findings.md exampl
 | REV-001-F3 | low | src/service.py:90-105 | Connection pool metrics are only emitted in verbose mode | cannot_verify | Metrics sink module was not attached to this verification brief |
 ```
 
+**How to read it:** the rows under `Escalated` are for you, and the last column says why. `Accepted` rows are findings on
+which both models agree; nobody has verified them. `Unverified` rows are minor claims the checker could not check. The
+sample is small, so most of it is escalated. In a longer review, agreed findings that the spot-check does not draw move
+to `Accepted`, and that is the reading you save.
+
 > Note: `accepted` counts only `agree` findings that were **not** escalated. This sample has two `agree` verdicts and both go to a person: `REV-001-F4` because `decision_relevant` is `true`, and `REV-001-F2` because the spot-check drew it as the only finding that would otherwise be accepted. So the 4 findings split into `0` accepted, `1` disputed, `1` not verifiable, `0` unchecked, and `2` agreed-but-escalated (`4` escalated in total, including the checker's new finding `CHK-001-N1`). With more agreed findings, those the spot-check does not draw are listed under `Accepted`.
 
-### 2. Queue and run a review brief (requires an API key)
+**Why `triage triage`, and how the commands differ:**
+- `review-ledger` groups subcommands under `brief` and `triage`, so `review-ledger triage triage <findings> <checks>` invokes the `triage` pairing subcommand inside the `triage` command group (not a typo).
+- `triage check` validates that one or more files conform to `review-findings/1` or `review-checks/1` (for Markdown files with multiple schema blocks, it checks the last one).
+- `triage answer` is stricter: for Markdown records it requires **exactly one** schema block with **no non-whitespace text after it**, and it verifies `--id` (and optionally `--commit`, a >= 7-character hex prefix of `subject.commit` for findings records).
 
-Use synthetic or approved public material for this example. Copy the example Reviewer A brief into `reviews/queue/briefs/REV-001.md`, replace `<git-sha>` with your current commit hash, and (if you are in another repository) update `attach:` to files that exist in your repository:
+### 2. Let a first model review a file (requires an API key)
+
+You need a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), or an xAI key (see [Providers](#providers)).
+Read [Cost, provider terms, and security](#cost-provider-terms-and-security) before you send your own code. This example
+sends one public file, `review_ledger/triage.py` from this repository (about 57 kB).
+
+Copy the example brief into the queue and fill in the commit under review:
 
 ```bash
 mkdir -p reviews/queue/briefs
@@ -164,7 +155,8 @@ p.write_text(p.read_text(encoding="utf-8").replace("<git-sha>", sha), encoding="
 '
 ```
 
-Create an allowlist outside the reviewed repository. Review the approved files before sending them, and adjust the exact paths for your repository. Set your API key and default model, then send due briefs:
+Create an allowlist outside the reviewed repository. Only the files it names can be sent, and without it nothing is attached.
+Then set your API key and model, and send the brief:
 
 ```bash
 policy="$(mktemp)"
@@ -173,13 +165,56 @@ printf '%s\n' '{"provider":"gemini","attachments":["review_ledger/triage.py"]}' 
 export GEMINI_API_KEY="your-api-key"
 export REVIEW_LEDGER_MODEL="gemini-3.8-flash"
 
-# Send due briefs in reviews/queue/briefs/
-review-ledger brief run --root . --queue reviews/queue --policy "$policy"
+# Send the briefs waiting in reviews/queue/briefs/
+review-ledger brief run --policy "$policy"
 
-# Inspect the rendered answer and raw provider response
+# Read the answer
 cat reviews/queue/answers/REV-001.md
-ls -l reviews/queue/answers/
 ```
+
+### 3. Let a second model check the findings, and read the triage
+
+The second brief attaches the first answer and the same source file. Stay in the same terminal, so that `$policy` and the key are still set:
+
+```bash
+cp examples/briefs/CHK-001.md reviews/queue/briefs/CHK-001.md
+
+# Approve both files that this brief attaches
+printf '%s\n' '{"provider":"gemini","attachments":["review_ledger/triage.py","reviews/queue/answers/REV-001.md"]}' > "$policy"
+
+# Name another model than in step 2, or the first model checks its own work
+review-ledger brief run --only CHK-001 --policy "$policy" --model "gemini-3.6-flash"
+
+# Pair the two answers and write the triage report
+review-ledger triage scan reviews/queue/answers --generated --write
+cat reviews/queue/answers/CHK-001.triage.md
+```
+
+Any two models work. `review-ledger brief probe` lists the ones your key can use. A model from another company may be a
+more independent checker. For Grok, set `provider: grok` in `CHK-001.md` and in the policy, set `XAI_API_KEY`, and name a
+Grok model with `--model`.
+
+### 4. Review your own code
+
+Run `review-ledger` from the root of your repository. Start from the same two brief templates:
+
+```bash
+mkdir -p reviews/queue/briefs
+curl -fsSL -o reviews/queue/briefs/REV-001.md https://raw.githubusercontent.com/javadzareei/review-ledger/main/examples/briefs/REV-001.md
+curl -fsSL -o reviews/queue/briefs/CHK-001.md https://raw.githubusercontent.com/javadzareei/review-ledger/main/examples/briefs/CHK-001.md
+```
+
+What to change:
+
+1. **`REV-001.md`:** your files under `attach:` and in the `files` list, the first sentence (what to look for), and `<git-sha>`.
+2. **`CHK-001.md`:** the same files under `attach:`, next to `reviews/queue/answers/REV-001.md`.
+3. **The policy file:** the same paths, written the same way. Keep it outside the repository and pass its absolute path.
+4. **The next review:** new IDs, for example `REV-002` and `CHK-002`, in the file names and in the text of both briefs. A recorded
+   answer is never replaced, so a brief that already has one is not sent again.
+
+Send `REV-001` first (`--only REV-001`), because `CHK-001` attaches its answer.
+
+### More about brief runs
 
 For reproducible review, commit the prepared brief and reviewed files, then pass
 `--revision "$(git rev-parse HEAD)"` to read their committed bytes. The policy stays outside Git.
@@ -194,7 +229,7 @@ reviewed revision until you commit them; use `--output-dir` to keep them in a se
 - `reviews/queue/answers/REV-001.response.json` — the winning attempt’s raw API response chunks (including thought parts or encrypted reasoning omitted from the Markdown view).
 - `reviews/queue/answers/REV-001.failed.json` — written on failure with error details, attempt log, and any partial/empty responses; automatically deleted once a later run succeeds. The individual attempts remain in `answers/.runs/`.
 
-**Second pass (Reviewer B):** The checks record must copy the exact findings-file SHA-256 from its attachment header into `findings_sha256` and copy the findings `subject.commit` into `subject_commit`. Copy [`examples/briefs/CHK-001.md`](https://github.com/javadzareei/review-ledger/blob/main/examples/briefs/CHK-001.md) to `reviews/queue/briefs/CHK-001.md`, attach `reviews/queue/answers/REV-001.md` plus the reviewed source files, explicitly approve each attachment in the external policy, run `review-ledger brief run --policy "$policy"`, and then run `review-ledger triage scan reviews/queue/answers --generated --write` to generate `CHK-001.triage.md`.
+**What ties the two records together:** the checks record copies the SHA-256 of the exact findings file from its attachment header into `findings_sha256`, and the findings' `subject.commit` into `subject_commit`. `triage` refuses a pair that does not match.
 
 **Probing available models:**
 
@@ -245,6 +280,22 @@ chunks: 1
 ---
 Rendered from the JSON file next to this one, which is the record: ...
 ```
+
+## Export to GitHub Code Scanning
+
+```bash
+review-ledger triage triage examples/records/REV-001.findings.md examples/records/CHK-001.checks.md --sarif review.sarif
+```
+
+`--sarif FILE` writes a SARIF 2.1.0 file alongside any `--json` or `--md` output. Markdown still
+prints unless you use `--md`. Nothing is uploaded. Review the claims before sharing the file.
+
+Each original and checker-added finding appears once, including disagreements. The rule ID is
+`review-ledger/<finding verdict>`; critical/high map to `error`, medium to `warning`, and low/info
+to `note`. The message includes the check status; result properties retain the finding ID, severity
+and escalation reasons. Repository-relative paths preserve line numbers and inclusive ranges.
+`none`, absolute paths and parent traversal produce results without a source location, so they
+cannot be annotated inline. The example records refer to fictional source files.
 
 ## CLI reference
 
@@ -393,8 +444,11 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 - **The LLM returned malformed JSON in an immutable answer — how do I keep `triage scan` green?**
   Do not edit the recorded answer in place. Compute its SHA-256 (`sha256sum path/to/file.md`) and add an entry to an allowlist kept outside the reviewed repository, passed with `--known PATH` (see [`examples/known-invalid.json`](https://github.com/javadzareei/review-ledger/blob/main/examples/known-invalid.json)). `triage scan` pins the normalized path (relative paths start at the working directory) and the exact 64-hex SHA-256. Copying or editing the record invalidates the exception.
 - **Exit code `2` on `brief run`:**
-  Check stderr (or GitHub Actions annotations) for: missing `GEMINI_API_KEY` or `XAI_API_KEY`; `no model configured` (set `REVIEW_LEDGER_MODEL`, `GEMINI_MODEL`/`XAI_MODEL`, `--model`, `<queue>/config.json`, or `model:`); missing, unapproved or denied `attach:` path (including symlinks, `..`, or `attach_max_chars` exceeded); invalid front matter (`thinking: off` is rejected on non-`gemini-2.*` models; `url_context: true` or numeric `thinking` budgets are rejected on `grok`; `mode: answer` requires a non-empty prompt).
+  Check stderr (or GitHub Actions annotations) for: missing `GEMINI_API_KEY` or `XAI_API_KEY`; `no model configured` (set `REVIEW_LEDGER_MODEL`, `GEMINI_MODEL`/`XAI_MODEL`, `--model`, `<queue>/config.json`, or `model:`); the placeholder `"<git-sha>"` still in the brief; missing, unapproved or denied `attach:` path (including symlinks, `..`, or `attach_max_chars` exceeded); invalid front matter (`thinking: off` is rejected on non-`gemini-2.*` models; `url_context: true` or numeric `thinking` budgets are rejected on `grok`; `mode: answer` requires a non-empty prompt).
+- **`subject_commit must be a lowercase Git revision in hex`:**
+  The first brief was sent with `<git-sha>` still in it (releases up to 0.2.2 allow that), and the checker copied it. Recorded answers are not edited, so send a new pair of briefs, for example `REV-002` and `CHK-002`, with the output of `git rev-parse HEAD`.
 - **Why was my brief skipped (`no brief is waiting for an answer`)?**
+  `brief run` looks in `reviews/queue/briefs/` below the current directory, so start it in the root of your repository or pass `--root`.
   `brief run` reuses a complete answer for the same input fingerprint, including when it needs to restore the output files. A brief that already has a non-empty `<queue>/answers/<ID>.md` is not sent again, even after its attachments, settings or `--revision` change, so the recorded answer stays as it is; add a new brief to review changed inputs. It also skips briefs with matching fingerprints at `--skip-same-as REF`, files named `README.md`, files outside `--only`, and sends beyond `--max` (default `3`).
 - **`triage triage` or `triage answer` reports an error:**
   Verify argument order for `triage triage` (`<findings>` first, `<checks>` second) and that `checks_review` matches the findings `review_id`. For `triage answer`, ensure the Markdown file ends with a single ```json block and no trailing prose, and that `<git-sha>` was replaced with the real commit hash matching `--commit`. For generated structured records, `triage scan --generated` checks final placement, uniqueness, and the ID in the filename.

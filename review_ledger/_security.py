@@ -155,6 +155,8 @@ def read_no_follow(root: Path, rel: str, max_bytes: int | None = None) -> bytes:
 
 def attachment_policy(path: Path, root: Path) -> tuple[str | None, frozenset[str]]:
     """Read exact approved repository paths and an optional provider from an external JSON file."""
+    if ".." in path.parts:
+        raise BriefError(f"give the attachment policy as an absolute path, without '..': {path}")
     policy = checked_path(path)
     if policy.is_relative_to(root.resolve()):
         raise BriefError("the attachment policy must be outside the reviewed repository")
