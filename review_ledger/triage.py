@@ -1114,7 +1114,7 @@ def dispatch(args: argparse.Namespace) -> int:
             severities = parse_severities(args.escalate_severities)
             if args.sample_size < 0:
                 raise FormatError("sample_size must be non-negative")
-            known = load_known(checked_path(known_path, args.root)) if known_path else {}
+            known = load_known(checked_path(known_path)) if known_path else {}
             if known_path:
                 print(f"known-invalid list {known_path}: {len(known)} records")
             lines, errors = scan(
