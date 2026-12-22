@@ -74,6 +74,7 @@ class TerminalTextTests(unittest.TestCase):
 
 
 class DistinctOutputTests(unittest.TestCase):
+    """Outputs must never resolve to an input record or another output."""
     def _records(self, root: Path) -> tuple[Path, Path]:
         findings = root / "findings.json"
         checks = root / "checks.json"
