@@ -320,7 +320,7 @@ def test_a_brief_with_the_commit_placeholder_is_not_sent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The checker copies the commit, so a placeholder would waste two paid answers."""
-    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE])
+    queue, sent = offline_queue(tmp_path, monkeypatch, [RESPONSE, RESPONSE])
     subject = '\n- `subject`: `{"commit": "%s", "files": ["data/a.txt"]}`\n'
     put(queue / "briefs/T1.md", BRIEF + subject % "<git-sha>")
     assert run(tmp_path) == 2
@@ -330,6 +330,11 @@ def test_a_brief_with_the_commit_placeholder_is_not_sent(
     put(queue / "briefs/T1.md", BRIEF + subject % "d069a6f")
     assert run(tmp_path) == 0
     assert len(sent) == 1
+
+    # A question about the placeholder is an ordinary brief.
+    put(queue / "briefs/T2.md", BRIEF + '\nIs `"<git-sha>"` replaced everywhere in our template?\n')
+    assert run(tmp_path, only="T2") == 0
+    assert len(sent) == 2
 
 
 def test_run_says_where_the_answer_is_and_when_nothing_is_due(

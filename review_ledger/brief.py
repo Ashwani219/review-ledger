@@ -77,8 +77,8 @@ KNOWN_KEYS: frozenset[str] = (
     | frozenset({"id", "provider", "model", "thinking", "temperature", "system", "mode", "note"})
 )
 CONFIG_KEYS: frozenset[str] = frozenset({"provider", "model", "fallback", "attach_max_chars", "system"})
-# The commit placeholder of the example briefs, as it stands in the JSON the reviewer copies.
-COMMIT_PLACEHOLDER = '"<git-sha>"'
+# The commit field of the example briefs while nobody has filled it in.
+UNFILLED_COMMIT = re.compile(r'"commit"\s*:\s*"<git-sha>"')
 DENY_ATTACH = re.compile(r"(^|/)(\.env|secrets/|.*\.key$|.*\.pem$|\.git(/|$))", re.IGNORECASE)
 
 BUSY: int = 3
@@ -1061,11 +1061,11 @@ def run_answer(
     if contents_fingerprint == baseline_fingerprint:
         print(f"{brief.stem}: inputs match the comparison revision, skipped")
         return 0
-    if COMMIT_PLACEHOLDER in prompt:
+    if UNFILLED_COMMIT.search(prompt):
         # The checker copies this value, and checks without a real commit cannot be paired later.
         raise BriefError(
-            f"the brief still has the placeholder {COMMIT_PLACEHOLDER}; replace it with the commit "
-            "under review (git rev-parse HEAD). Nothing was sent"
+            'the brief still has the placeholder "commit": "<git-sha>"; replace <git-sha> with the '
+            "commit under review (git rev-parse HEAD). Nothing was sent"
         )
     if allow_send is not None and not allow_send():
         return 0
