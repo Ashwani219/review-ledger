@@ -11,3 +11,14 @@ dist/
 htmlcov/
 
 .venv/
+
+# Local env files
+.env
+.env.*
+*.env
+
+# Tool caches / IDE / OS
+.mypy_cache/
+.DS_Store
+.vscode/
+.idea/

@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- CI pins every GitHub Action to a commit, checks out without saved credentials, lints the workflows with zizmor and reports test coverage.
+## 0.2.1 (2026-12-22)
+
+Answers you already paid for are kept, and exit codes and output are stricter. If a script retries on exit code `3`, read the second and third entries.
+
+- `brief run` keeps a recorded answer and no longer sends the brief again when its inputs or `--revision` change. Add a new brief to review changed inputs.
 - Exit code `3` (busy) now means every model tried was busy. A DNS, TLS or refused-connection failure, a malformed response, or one model that answered or rejected the request makes the brief fail with exit code `1`, so a setup problem is not retried forever.
 - An HTTP `400` or `404` from one model tries the next fallback model.
 - A file error on one brief is reported for that brief, and the queue goes on with the next one.
@@ -14,6 +18,7 @@
 - A configured API key shorter than 16 characters (a placeholder such as `test`) is no longer treated as a secret, so ordinary words are not refused or blanked out.
 - A stream line longer than 8 MiB ends the attempt instead of growing in memory.
 - The queue lock moves to `$XDG_RUNTIME_DIR` when it is private to the user, and a lock owned by another user is reported.
+- CI pins every GitHub Action to a commit, checks out without saved credentials, lints the workflows with zizmor and reports test coverage.
 
 ## 0.2.0 (2026-12-18)
 

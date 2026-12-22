@@ -9,7 +9,7 @@ triage report separating:
 - **Escalated**: disagreements, unchecked findings, unverifiable findings at or above the
   configured escalation severities, critical findings even when both readers agree,
   decision-relevant findings, new findings from the checker,
-  and a deterministic SHA-256-seeded random spot-check.
+  and a deterministic SHA-256-seeded random spot-check of findings that would be accepted.
 - **Accepted**: findings both reviewers agreed on that were not escalated.
 - **Unverified (not escalated)**: low-severity ``cannot_verify`` findings that were not
   escalated, kept distinct from accepted findings.
@@ -494,7 +494,9 @@ def triage(
             }
         )
 
-    picks = random_picks(f_sha, len(rows), sample_size=sample_size)
+    # Sample only what no person would read otherwise: the findings about to be accepted.
+    to_accept = [n for n, r in enumerate(rows, 1) if r["check"] == "agree" and not r["escalated"]]
+    picks = [to_accept[i - 1] for i in random_picks(f_sha, len(to_accept), sample_size=sample_size)]
     for pick in picks:
         rows[pick - 1]["escalated"].append("random spot-check")
 
@@ -547,6 +549,8 @@ def render_md(report: dict[str, Any]) -> str:
     if picks:
         pick_label = ", ".join(str(p) for p in picks)
         spot_line = f"- Random spot-check: finding {pick_label} of {c['findings']}"
+    elif report.get("sample_size") and c["findings"]:
+        spot_line = "- Random spot-check: none (no accepted finding to sample)"
     else:
         spot_line = f"- Random spot-check: none (0 of {c['findings']})"
 
@@ -681,6 +685,15 @@ def _reviewed_tree_containing(known: Path, dirs: list[Path], root: Path | None) 
     return None
 
 
+def _is_scan_summary(path: Path) -> bool:
+    """Return ``True`` if ``path`` is a summary file written by an earlier ``scan --summary-json``."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and doc.get("schema") == SCAN_SUMMARY_SCHEMA
+
+
 def scan(
     dirs: list[Path],
     write: bool,
@@ -761,7 +774,7 @@ def scan(
     summary_key = summary_path.resolve() if summary_path is not None else None
     if summary_key is not None:
         for path in candidates:
-            if path.resolve() == summary_key:
+            if path.resolve() == summary_key and not _is_scan_summary(path):
                 raise FormatError(f"--summary-json would overwrite the scanned file {path}")
 
     for path in candidates:
@@ -1143,6 +1156,19 @@ def _summary_target(args: argparse.Namespace, known_path: Path | None) -> Path |
     return target
 
 
+def _check_distinct_outputs(
+    outputs: Collection[tuple[str, Path | None]], inputs: Collection[Path]
+) -> None:
+    seen = {path.resolve() for path in inputs}
+    for label, output in outputs:
+        if output is None:
+            continue
+        resolved = output.resolve()
+        if resolved in seen:
+            raise FormatError(f"{label} must be distinct from inputs and other outputs")
+        seen.add(resolved)
+
+
 def dispatch(args: argparse.Namespace) -> int:
     """Execute a parsed ``triage`` subcommand."""
     cmd = args.triage_cmd
@@ -1171,7 +1197,7 @@ def dispatch(args: argparse.Namespace) -> int:
             severities = parse_severities(args.escalate_severities)
             if args.sample_size < 0:
                 raise FormatError("sample_size must be non-negative")
-            known = load_known(checked_path(known_path, args.root)) if known_path else {}
+            known = load_known(checked_path(known_path)) if known_path else {}
             if known_path:
                 print(f"known-invalid list {known_path}: {len(known)} records")
             summary_target = _summary_target(args, known_path)
@@ -1222,12 +1248,17 @@ def dispatch(args: argparse.Namespace) -> int:
             print(terminal_text(f"ok {args.path} {doc['schema']} {doc['review_id']} {n} items sha256 {sha}"))
             return 0
         if cmd == "extract":
+            _check_distinct_outputs([("-o", args.out)], [args.path])
             doc, _ = load(args.path, legacy=args.legacy)
             _atomic_write_text(args.out, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
             print(f"wrote {args.out}")
             return 0
         if cmd == "triage":
             severities = parse_severities(args.escalate_severities)
+            _check_distinct_outputs(
+                [("--md", args.md), ("--json", args.json), ("--sarif", args.sarif)],
+                [args.findings, args.checks],
+            )
             fdoc, fsha = load(args.findings)
             cdoc, csha = load(args.checks, legacy=args.legacy)
             report = triage(
@@ -1245,10 +1276,7 @@ def dispatch(args: argparse.Namespace) -> int:
             report = secrets.clean(report)
             md = secrets.text(render_md(report))
             if args.sarif:
-                target = checked_path(args.sarif, output=True)
-                other_paths = (args.findings, args.checks, args.md, args.json)
-                if any(path and path.resolve() == target for path in other_paths):
-                    raise FormatError("--sarif must be distinct from inputs and other outputs")
+                checked_path(args.sarif, output=True)
                 _atomic_write_text(args.sarif, render_sarif(report))
             if args.md:
                 _atomic_write_text(args.md, md)

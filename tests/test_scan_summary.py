@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -20,7 +21,7 @@ EXPECTED_EXAMPLE_SUMMARY = {
     "findings_records": 1,
     "checks_records": 1,
     "paired_triages": 1,
-    "escalated_items": 3,
+    "escalated_items": 4,
     "known_invalid_matches": 0,
     "errors": 0,
 }
@@ -211,3 +212,44 @@ def test_a_refused_summary_path_leaves_other_reports_unwritten(tmp_path: Path) -
     args = ["scan", str(records), "--write", "--summary-json", str(record)]
     assert triage.main(args) == 1
     assert not list(records.glob("*.triage.md"))
+
+
+def test_a_second_run_may_replace_the_summary_kept_in_the_scanned_folder(tmp_path: Path) -> None:
+    records = copy_examples(tmp_path / "records")
+    out = records / "s.json"
+    args = ["scan", str(records), "--summary-json", str(out)]
+    assert triage.main(args) == 0
+    first = read_summary(out)
+    assert first["records_validated"] == 2
+    assert triage.main(args) == 0
+    assert read_summary(out) == first
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['{"schema": "something-else/1"}', "[1, 2]", "not json at all", '{"no_schema": true}'],
+)
+def test_only_a_real_earlier_summary_may_be_replaced(tmp_path: Path, content: str) -> None:
+    records = copy_examples(tmp_path / "records")
+    target = records / "data.json"
+    target.write_text(content, encoding="utf-8")
+    assert triage.main(["scan", str(records), "--summary-json", str(target)]) == 1
+    assert target.read_text(encoding="utf-8") == content
+
+
+def test_a_record_is_still_refused_after_summaries_become_replaceable(tmp_path: Path) -> None:
+    records = copy_examples(tmp_path / "records")
+    record = next(records.glob("REV-001*.md"))
+    before = record.read_bytes()
+    assert triage.main(["scan", str(records), "--summary-json", str(record)]) == 1
+    assert record.read_bytes() == before
+
+
+def test_summary_counts_match_the_scan_output(tmp_path: Path) -> None:
+    records = copy_examples(tmp_path / "records")
+    summary: dict = {}
+    lines, _ = triage.scan([records], False, summary=summary)
+    printed = next(x for x in lines if x.startswith("triage "))
+    found = re.search(r": (\d+) findings, (\d+) accepted, escalated (\d+)", printed)
+    assert found is not None
+    assert summary["escalated_items"] == int(found.group(3))

@@ -7,7 +7,7 @@ import hashlib
 import json
 
 from review_ledger import triage
-from tests.test_triage import CHECKS, FINDINGS
+from tests.test_triage import CHECKS, FINDINGS, record
 
 F_SHA = hashlib.sha256(json.dumps(FINDINGS).encode()).hexdigest()
 
@@ -58,3 +58,29 @@ def test_an_allowlist_inside_the_scanned_git_tree_is_refused(tmp_path, capsys) -
     assert triage.main(["scan", str(repo / "records"), "--known", str(inside)]) == 1
     assert "inside the reviewed repository" in capsys.readouterr().err
     assert triage.main(["scan", str(repo / "records"), "--known", str(outside)]) == 0
+
+
+def test_an_allowlist_outside_the_root_works_with_root(tmp_path, capsys) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "records").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    broken = copy.deepcopy(FINDINGS)
+    del broken["reader"]
+    rec = repo / "records" / "REV-12.md"
+    rec.write_text(record(broken), encoding="utf-8")
+    sha = hashlib.sha256(rec.read_bytes()).hexdigest()
+    listing = json.dumps(
+        {"records": [{"sha256": sha, "path": str(rec), "reason": "verbatim record, not edited"}]}
+    )
+    inside = repo / "known.json"
+    outside = tmp_path / "known.json"
+    for path in (inside, outside):
+        path.write_text(listing, encoding="utf-8")
+
+    scan = ["scan", str(repo / "records"), "--root", str(repo)]
+    assert triage.main([*scan, "--known", str(inside)]) == 1
+    assert "inside the reviewed repository" in capsys.readouterr().err
+    assert triage.main([*scan, "--known", str(outside)]) == 0
+    assert f"known invalid {rec} sha256 {sha}" in capsys.readouterr().out

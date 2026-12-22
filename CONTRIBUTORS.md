@@ -33,3 +33,8 @@ Maintainer: [@javadzareei](https://github.com/javadzareei)
 - [@mahdi-taghi](https://github.com/mahdi-taghi)
   - [#50](https://github.com/javadzareei/review-ledger/pull/50) Treat the revision in same\_as as a Git operand
   - [#51](https://github.com/javadzareei/review-ledger/pull/51) Add JSON stdout to brief probe
+
+## Issues and reviews
+
+- [@exitliqllm](https://github.com/exitliqllm)
+  - reviewed [#58](https://github.com/javadzareei/review-ledger/pull/58#pullrequestreview-6445344298) Keep recorded answers when a brief's inputs or revision change

@@ -32,7 +32,7 @@ Instead of trusting one AI review or reading every line of every model response,
 
 1. **Reviewer A finds issues.** You queue a Markdown review request (**brief**) with attached source files; `review-ledger` sends it to an LLM, stores the raw provider response and rendered Markdown under `<queue>/answers/`, and records SHA-256 hashes of the brief, attached files, and stored response. Reviewer A outputs a structured JSON list of issues (`review-findings/1`).
 2. **Reviewer B verifies each issue.** A second model independently checks Reviewer A's claims against the same source files and emits a structured JSON verification record (`review-checks/1`).
-3. **Triage filters what a human must read.** `review-ledger triage` pairs the two records and surfaces only disagreements, unchecked items, high-severity unverifiable claims, decision-relevant items, new findings raised by Reviewer B, and a **deterministic SHA-256-seeded random spot-check** (repeatable audit sampling that uses the SHA-256 hash of the findings file to pick the same subset of findings every time for human inspection).
+3. **Triage filters what a human must read.** `review-ledger triage` pairs the two records and surfaces only disagreements, unchecked items, high-severity unverifiable claims, decision-relevant items, new findings raised by Reviewer B, and a **deterministic SHA-256-seeded random spot-check** of the findings that would otherwise be accepted (repeatable audit sampling that uses the SHA-256 hash of the findings file to pick the same subset of findings every time for human inspection).
 
 ## What it does
 
@@ -120,14 +120,15 @@ Running `review-ledger triage triage examples/records/REV-001.findings.md exampl
 
 - Findings: reviewer-a, record SHA-256 `d285e9e028637d61ea915363f47ed641b835d045d1bb9b9e9076483a4e02386d`; subject src/service.py, src/config.py at a1b2c3d4e5f60718293a
 - Checks: reviewer-b, record SHA-256 `ce488e582b375e6538fc6cd9344441372d8f4ddfe224bd1cca81d9198a23c2d4`
-- 4 findings: 1 accepted (both readers agree; not verified), 1 disputed, 1 not verifiable, 0 unchecked; 1 new from the checker. Escalated: 3.
-- Random spot-check: finding 1 of 4
+- 4 findings: 0 accepted (both readers agree; not verified), 1 disputed, 1 not verifiable, 0 unchecked; 1 new from the checker. Escalated: 4.
+- Random spot-check: finding 2 of 4
 
 ## Escalated
 
 | Id | Severity | Where | Claim | Check | Checker's reason | Why |
 | --- | --- | --- | --- | --- | --- | --- |
-| REV-001-F1 | high | src/service.py:42 | Retry loop ignores Retry-After header when status is 503 | disagree | Line 42 already passes retry_after from 503 payloads into sleep() | disagreement; random spot-check |
+| REV-001-F1 | high | src/service.py:42 | Retry loop ignores Retry-After header when status is 503 | disagree | Line 42 already passes retry_after from 503 payloads into sleep() | disagreement |
+| REV-001-F2 | low | src/config.py:18 | Default timeout comment says 30s while code uses 60s | agree | Confirmed mismatch between comment and constant on line 18 | random spot-check |
 | REV-001-F4 | info | none | Public API changes require a minor version bump | agree | Matches semantic versioning policy | decision relevant |
 | CHK-001-N1 | medium | src/service.py:67 | Missing upper bound on backoff delay when Retry-After exceeds run budget | new | | new finding of the checker |
 
@@ -135,7 +136,6 @@ Running `review-ledger triage triage examples/records/REV-001.findings.md exampl
 
 | Id | Severity | Where | Claim |
 | --- | --- | --- | --- |
-| REV-001-F2 | low | src/config.py:18 | Default timeout comment says 30s while code uses 60s |
 
 ## Unverified (not escalated)
 
@@ -144,7 +144,7 @@ Running `review-ledger triage triage examples/records/REV-001.findings.md exampl
 | REV-001-F3 | low | src/service.py:90-105 | Connection pool metrics are only emitted in verbose mode | cannot_verify | Metrics sink module was not attached to this verification brief |
 ```
 
-> Note: `accepted` counts only `agree` findings that were **not** escalated. In this sample, `REV-001-F4` has checker verdict `agree` but is escalated because `decision_relevant` is `true`, so the 4 findings split into `1` accepted, `1` disputed, `1` not verifiable, `0` unchecked, and `1` agreed-but-escalated (`3` total escalated including the checker's new finding `CHK-001-N1`).
+> Note: `accepted` counts only `agree` findings that were **not** escalated. This sample has two `agree` verdicts and both go to a person: `REV-001-F4` because `decision_relevant` is `true`, and `REV-001-F2` because the spot-check drew it as the only finding that would otherwise be accepted. So the 4 findings split into `0` accepted, `1` disputed, `1` not verifiable, `0` unchecked, and `2` agreed-but-escalated (`4` escalated in total, including the checker's new finding `CHK-001-N1`). With more agreed findings, those the spot-check does not draw are listed under `Accepted`.
 
 ### 2. Queue and run a review brief (requires an API key)
 
