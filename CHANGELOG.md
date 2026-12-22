@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.2.1 (2026-12-21)
+## 0.2.1 (2026-12-22)
 
 Answers you already paid for are kept, and exit codes and output are stricter. If a script retries on exit code `3`, read the second and third entries.
 
