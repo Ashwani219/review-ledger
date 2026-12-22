@@ -9,7 +9,7 @@ triage report separating:
 - **Escalated**: disagreements, unchecked findings, unverifiable findings at or above the
   configured escalation severities, critical findings even when both readers agree,
   decision-relevant findings, new findings from the checker,
-  and a deterministic SHA-256-seeded random spot-check.
+  and a deterministic SHA-256-seeded random spot-check of findings that would be accepted.
 - **Accepted**: findings both reviewers agreed on that were not escalated.
 - **Unverified (not escalated)**: low-severity ``cannot_verify`` findings that were not
   escalated, kept distinct from accepted findings.
@@ -493,7 +493,9 @@ def triage(
             }
         )
 
-    picks = random_picks(f_sha, len(rows), sample_size=sample_size)
+    # Sample only what no person would read otherwise: the findings about to be accepted.
+    to_accept = [n for n, r in enumerate(rows, 1) if r["check"] == "agree" and not r["escalated"]]
+    picks = [to_accept[i - 1] for i in random_picks(f_sha, len(to_accept), sample_size=sample_size)]
     for pick in picks:
         rows[pick - 1]["escalated"].append("random spot-check")
 
@@ -546,6 +548,8 @@ def render_md(report: dict[str, Any]) -> str:
     if picks:
         pick_label = ", ".join(str(p) for p in picks)
         spot_line = f"- Random spot-check: finding {pick_label} of {c['findings']}"
+    elif report.get("sample_size") and c["findings"]:
+        spot_line = "- Random spot-check: none (no accepted finding to sample)"
     else:
         spot_line = f"- Random spot-check: none (0 of {c['findings']})"
 

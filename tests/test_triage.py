@@ -221,24 +221,34 @@ class LoadAndFenceTests(unittest.TestCase):
         self.assertEqual(json.loads(blocks[0].content)["review_id"], "REV-9")
 
 
+def _checks(verdict: str, **others: str) -> dict:
+    """``CHECKS`` with ``verdict`` on every finding, except those named in ``others``."""
+    checks = copy.deepcopy(CHECKS)
+    checks["checks"] = [
+        {"finding_id": f["finding_id"], "verdict": others.get(f["finding_id"], verdict), "reason": "read it"}
+        for f in FINDINGS["findings"]
+    ]
+    return checks
+
+
 class TriageLogicTests(unittest.TestCase):
     """Escalation rules, deterministic spot-check, configurable options, and Markdown rendering."""
 
     def setUp(self) -> None:
-        self.t = triage.triage(FINDINGS, "00000000" + "0" * 56, CHECKS, legacy=True)  # pick 1 + 0 mod 4 = 1
+        self.t = triage.triage(FINDINGS, "00000000" + "0" * 56, CHECKS, legacy=True)
 
     def test_escalates_only_what_needs_review(self) -> None:
         esc = {r["finding_id"]: r["escalated"] for r in self.t["rows"]}
-        self.assertEqual(esc["REV-9-F1"], ["disagreement", "random spot-check"])
-        self.assertEqual(esc["REV-9-F2"], [])
+        self.assertEqual(esc["REV-9-F1"], ["disagreement"])
+        self.assertEqual(esc["REV-9-F2"], ["random spot-check"])  # the only one about to be accepted
         self.assertEqual(esc["REV-9-F3"], ["checker could not verify a medium finding"])
         self.assertEqual(esc["REV-9-F4"], ["not checked", "decision relevant"])
         self.assertEqual(
             self.t["counts"],
             {
                 "findings": 4,
-                "accepted": 1,
-                "escalated": 4,
+                "accepted": 0,
+                "escalated": 5,
                 "disagree": 1,
                 "cannot_verify": 1,
                 "unchecked": 1,
@@ -248,9 +258,29 @@ class TriageLogicTests(unittest.TestCase):
 
     def test_random_pick_is_deterministic_from_sha(self) -> None:
         self.assertEqual(triage.random_pick("0000000a" + "f" * 56, 4), 1 + 10 % 4)
-        report = triage.triage(FINDINGS, "00000002" + "0" * 56, CHECKS, legacy=True)
+        report = triage.triage(FINDINGS, "00000002" + "0" * 56, _checks("agree"), legacy=True)
+        # F4 is decision relevant, so the sample is drawn from F1 to F3: 1 + 2 mod 3 = 3.
         self.assertEqual(report["random_pick"], 3)
         self.assertEqual(report["random_picks"], [3])
+
+    def test_spot_check_draws_only_from_findings_about_to_be_accepted(self) -> None:
+        checks = _checks("agree", **{"REV-9-F1": "disagree"})
+        for sample_size, want in ((0, []), (1, [2]), (2, [2, 3]), (9, [2, 3])):
+            for sha in ("00000000", "00000002"):
+                report = triage.triage(
+                    FINDINGS, sha + "0" * 56, checks, legacy=True, sample_size=sample_size
+                )
+                self.assertEqual(report["random_picks"], want, (sample_size, sha))
+                self.assertEqual(report["counts"]["accepted"], 2 - len(want))
+        other = triage.triage(FINDINGS, "00000001" + "0" * 56, checks, legacy=True)
+        self.assertEqual(other["random_picks"], [3])
+
+    def test_header_says_when_there_was_no_accepted_finding_to_sample(self) -> None:
+        report = triage.triage(FINDINGS, "0" * 64, _checks("disagree"), legacy=True)
+        self.assertEqual((report["random_pick"], report["random_picks"]), (0, []))
+        self.assertIn("- Random spot-check: none (no accepted finding to sample)", triage.render_md(report))
+        off = triage.triage(FINDINGS, "0" * 64, _checks("disagree"), legacy=True, sample_size=0)
+        self.assertNotIn("no accepted finding to sample", triage.render_md(off))
 
     def test_checks_of_another_review_are_refused(self) -> None:
         c = copy.deepcopy(CHECKS)
@@ -264,7 +294,7 @@ class TriageLogicTests(unittest.TestCase):
         self.assertEqual(triage.triage(FINDINGS, "0" * 64, c, legacy=True)["unknown_check_ids"], ["REV-9-F9"])
 
     def test_markdown_escapes_pipes_and_lists_sections(self) -> None:
-        md = triage.render_md(self.t)
+        md = triage.render_md(triage.triage(FINDINGS, "0" * 64, CHECKS, legacy=True, sample_size=0))
         self.assertIn("15 % \\| not 10 %", md)
         self.assertIn("## Escalated", md)
         self.assertIn("| CHK-17-N1 | low |", md)
@@ -309,7 +339,7 @@ class TriageLogicTests(unittest.TestCase):
             ],
             "new_findings": [],
         }
-        report = triage.triage(findings, "00000000" + "0" * 56, checks, legacy=True)  # random pick = 1 (F1)
+        report = triage.triage(findings, "00000000" + "0" * 56, checks, legacy=True)
         self.assertEqual(report["counts"]["accepted"], 0)
         self.assertEqual(report["counts"]["cannot_verify"], 1)
         md = triage.render_md(report)
@@ -325,7 +355,7 @@ class TriageLogicTests(unittest.TestCase):
         self.assertEqual(triage.OLD_DEFAULT_KNOWN, Path("reviews/known-invalid.json"))
         md = triage.render_md(self.t)
         self.assertIn("## Escalated", md)
-        self.assertIn("Escalated: 4.", md)
+        self.assertIn("Escalated: 5.", md)
         self.assertIn("Random spot-check:", md)
 
     def test_configurable_escalation_severities_and_sample_size(self) -> None:
@@ -347,7 +377,9 @@ class TriageLogicTests(unittest.TestCase):
         self.assertEqual(report["random_picks"], [])
 
         # sample_size=2 picks two distinct deterministic findings
-        report2 = triage.triage(FINDINGS, "00000000" + "0" * 56, CHECKS, legacy=True, sample_size=2)
+        report2 = triage.triage(
+            FINDINGS, "00000000" + "0" * 56, _checks("agree"), legacy=True, sample_size=2
+        )
         self.assertEqual(len(report2["random_picks"]), 2)
         self.assertEqual(len(set(report2["random_picks"])), 2)
         self.assertIn(1, report2["random_picks"])
