@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from review_ledger.providers import BriefError
+from review_ledger.providers import PROVIDERS, BriefError
 
 _SECRET = re.compile(
     r"(?P<private_key>(?s:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
@@ -163,8 +163,8 @@ def attachment_policy(path: Path, root: Path) -> tuple[str | None, frozenset[str
         raise BriefError("attachment policy must contain attachments and optionally provider")
     paths = value.get("attachments")
     provider = value.get("provider")
-    if provider is not None and provider not in ("gemini", "grok"):
-        raise BriefError("attachment policy provider must be gemini or grok")
+    if provider is not None and (not isinstance(provider, str) or provider not in PROVIDERS):
+        raise BriefError(f"attachment policy provider must be one of: {', '.join(sorted(PROVIDERS))}")
     if not isinstance(paths, list) or any(
         not isinstance(p, str) or not p or Path(p).is_absolute() or ".." in Path(p).parts
         or p != Path(p).as_posix()
@@ -183,7 +183,7 @@ class SecretFilter:
         # is a placeholder; matching it would refuse ordinary briefs and blank out ordinary words.
         keys = sorted({
             value.strip()
-            for value in (api_key, env.get("GEMINI_API_KEY"), env.get("XAI_API_KEY"))
+            for value in (api_key, *(env.get(cls.api_key_env) for cls in PROVIDERS.values()))
             if value and len(value.strip()) >= MIN_KEY_CHARS
         }, key=len, reverse=True)
         self._keys = tuple(re.compile(re.escape(key)) for key in keys)

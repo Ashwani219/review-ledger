@@ -50,9 +50,8 @@ from review_ledger.providers import (
     ApiError,
     BriefError,
     Provider,
-    gemini,
     get_provider,
-    grok,
+    transport_module,
     utc_now,
 )
 from review_ledger.providers.base import remaining_seconds
@@ -866,7 +865,7 @@ def _safe_response(
         return [{"redacted": "credential detected in rendered response"}]
     if chunks:
         if merged is None and provider_name is not None:
-            transport = {"gemini": gemini, "grok": grok}.get(provider_name)
+            transport = transport_module(provider_name)
             if transport is not None:
                 with contextlib.suppress(ValueError, TypeError, AttributeError, KeyError):
                     merged = transport.merge_chunks(chunks)
@@ -920,9 +919,9 @@ def _publish_attempt(directory: Path, attempt: Path, answers: Path, stem: str) -
     else:
         text = data["rendered_text"]
         if text is None:
-            from review_ledger.providers import gemini, grok
-
-            transport = gemini if data["provider"] == "gemini" else grok
+            transport = transport_module(str(data["provider"]))
+            if transport is None:
+                raise BriefError(f"{attempt.name}: unknown provider {data['provider']!r}")
             text, _ = transport.render(transport.merge_chunks(data["chunks"]))
         md = header(fields) + note + text
         _atomic_write_text(rendered, md)
@@ -1081,7 +1080,7 @@ def run_answer(
         return attempt_id
 
     def clean_error_chunks(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        transport = {"gemini": gemini, "grok": grok}.get(active_provider.name)
+        transport = transport_module(active_provider.name)
         if not chunks or transport is None:
             return _safe_response("", chunks, secrets)
         merged: dict[str, Any] | None = None
