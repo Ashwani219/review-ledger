@@ -48,6 +48,8 @@ jobs:
           python -m pip install build twine
           python -m build
           python -m twine check --strict dist/*
+      - name: Check the wheel and sdist for cache and development files
+        run: python scripts/check_dist_contents.py dist/*
       - name: Install and run the offline quickstart from each distribution
         run: |
           set -euo pipefail
