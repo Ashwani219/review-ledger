@@ -170,3 +170,44 @@ def test_revision_scan_does_not_write_its_summary_into_the_repository(tmp_path: 
     args = ["scan", str(records), "--root", str(repo), "--revision", "HEAD", "--summary-json", str(inside)]
     assert triage.main(args) == 1
     assert not inside.exists()
+
+
+@pytest.mark.parametrize("name", ["REV-001.md", "CHK-001.md", "notes.md", "data.json"])
+def test_summary_never_overwrites_a_scanned_file(tmp_path: Path, name: str) -> None:
+    records = copy_examples(tmp_path / "records")
+    for source in list(records.glob("*.md")):
+        source.rename(records / source.name.replace(".findings", "").replace(".checks", ""))
+    target = records / name
+    if not target.exists():
+        target.write_text("not a review record\n", encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in records.iterdir()}
+    assert triage.main(["scan", str(records), "--summary-json", str(target)]) == 1
+    assert {p.name: p.read_bytes() for p in records.iterdir()} == before
+
+
+def test_summary_never_overwrites_a_scanned_file_through_root(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    records = copy_examples(root / "records")
+    record = next(records.glob("REV-001*.md"))
+    before = record.read_bytes()
+    args = ["scan", str(records), "--root", str(root), "--summary-json", str(record)]
+    assert triage.main(args) == 1
+    assert record.read_bytes() == before
+
+
+def test_summary_never_overwrites_a_report_that_write_would_produce(tmp_path: Path) -> None:
+    records = copy_examples(tmp_path / "records")
+    report = records / "CHK-001.checks.triage.md"
+    assert not report.exists()
+    args = ["scan", str(records), "--write", "--summary-json", str(report)]
+    assert triage.main(args) == 1
+    assert not report.exists()
+    assert sorted(p.name for p in records.iterdir()) == ["CHK-001.checks.md", "REV-001.findings.md"]
+
+
+def test_a_refused_summary_path_leaves_other_reports_unwritten(tmp_path: Path) -> None:
+    records = copy_examples(tmp_path / "records")
+    record = next(records.glob("REV-001*.md"))
+    args = ["scan", str(records), "--write", "--summary-json", str(record)]
+    assert triage.main(args) == 1
+    assert not list(records.glob("*.triage.md"))

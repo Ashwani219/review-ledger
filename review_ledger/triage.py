@@ -694,11 +694,14 @@ def scan(
     revision: str | None = None,
     output_dir: Path | None = None,
     summary: dict[str, Any] | None = None,
+    summary_path: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     """Validate and pair all review records under ``dirs``. Returns ``(log_lines, errors)``.
 
     When ``summary`` is a dict, it is filled with counts of what the scan found (see
     ``SCAN_SUMMARY_SCHEMA``), so a caller can report them without parsing the log lines.
+    ``summary_path`` is where the caller will write that summary. The scan refuses to run, before it
+    writes anything, if that path is a file it reads or a report it would write.
     """
     sev_set = frozenset(escalation_severities)
     unknown_sevs = sorted(sev_set - set(SEVERITIES))
@@ -755,6 +758,11 @@ def scan(
         except (OSError, ValueError, BriefError) as exc:
             errors.append(f"{d}: {exc}")
     candidates.sort()
+    summary_key = summary_path.resolve() if summary_path is not None else None
+    if summary_key is not None:
+        for path in candidates:
+            if path.resolve() == summary_key:
+                raise FormatError(f"--summary-json would overwrite the scanned file {path}")
 
     for path in candidates:
         if path.name.lower().endswith(".triage.md"):
@@ -859,6 +867,8 @@ def scan(
             if out_key in written_outputs:
                 errors.append(f"{path}: triage output {out} collides with {written_outputs[out_key]}")
                 continue
+            if out_key == summary_key:
+                raise FormatError(f"--summary-json would overwrite the triage report {out}")
             written_outputs[out_key] = path
             label = f"# Triage ({_inline(fpath.name)} x {_inline(path.name)}) of"
             md = secrets.text(render_md(report).replace("# Triage of", label, 1))
@@ -1178,6 +1188,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 escalation_severities=severities,
                 sample_size=args.sample_size,
                 summary=summary,
+                summary_path=summary_target,
             )
             if summary_target is not None:
                 _atomic_write_text(summary_target, json.dumps(summary, indent=2) + "\n")
