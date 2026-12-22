@@ -119,11 +119,11 @@ class DistinctOutputTests(unittest.TestCase):
             except OSError:
                 self.skipTest("symlinks unavailable")
             before = findings.read_bytes()
-            with self.assertRaises(SystemExit) as raised:
-                self._run(
-                    ["triage", "--findings", str(findings), "--checks", str(checks), "--md", str(link)]
-                )
-            self.assertEqual(raised.exception.code, 2)
+            code, stderr = self._run(
+                ["triage", "--findings", str(findings), "--checks", str(checks), "--md", str(link)]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("--md must be distinct", stderr)
             self.assertEqual(findings.read_bytes(), before)
 
     def test_extract_output_must_not_overwrite_its_input(self) -> None:
