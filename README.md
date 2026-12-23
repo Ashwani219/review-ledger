@@ -7,6 +7,10 @@
 
 **Two LLMs review your code and check each other. You only read where they disagree.**
 
+![Terminal recording: review-ledger triages the example review offline and lists the four findings a person must read](https://raw.githubusercontent.com/javadzareei/review-ledger/main/docs/demo/quickstart.gif)
+
+<sub>A real run of the offline quick start on the repository's synthetic example data. To redraw it after a change, run `vhs docs/demo/quickstart.tape` from the repository root ([VHS](https://github.com/charmbracelet/vhs)).</sub>
+
 One AI review is cheap but often wrong, and reading every line of every answer defeats the point.
 `review-ledger` sends a review brief to one model, has a second model check each finding against the
 same source files, and prints a short triage of what a human must look at. Every brief, attachment and
