@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from review_ledger import __version__, brief, triage
+from review_ledger import __version__, brief, brief_new, triage
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,8 +23,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     top = parser.add_subparsers(dest="group", required=True)
 
-    p_brief = top.add_parser("brief", help="run queued review briefs or probe provider models")
+    p_brief = top.add_parser("brief", help="write and run review briefs, or probe provider models")
     brief_sub = p_brief.add_subparsers(dest="brief_cmd", required=True)
+    brief_new.register_subparser(brief_sub)
     brief.register_subparsers(brief_sub)
 
     p_triage = top.add_parser("triage", help="validate, extract, scan, and triage review records")
@@ -39,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.group == "brief":
-        return brief.dispatch(args)
+        return brief_new.dispatch(args) if args.brief_cmd == "new" else brief.dispatch(args)
     if args.group == "triage":
         return triage.dispatch(args)
     parser.error(f"unknown command group {args.group!r}")

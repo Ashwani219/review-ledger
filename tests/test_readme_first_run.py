@@ -1,4 +1,4 @@
-"""Runs the README quickstart, steps 2 and 3, with canned answers in place of the Gemini API."""
+"""Runs the README quickstart, steps 2 to 4, with canned answers in place of the Gemini API."""
 
 from __future__ import annotations
 
@@ -24,11 +24,14 @@ def call(method, url, key, body=None, timeout=600):
     text = "\n".join(part["text"] for item in body["contents"] for part in item["parts"])
     model = re.search(r"/models/([^:]+):", url).group(1)
     commit = re.search(r'"commit": "([^"]+)"', text).group(1)
+    review_id = re.search(r'`review_id`: `"([^"]+)"`', text).group(1)
     if "`checks_review`" in text:
-        finding_ids = sorted(set(re.findall(r'"finding_id": "(REV-001-F\d)"', text)))
+        checked_id = re.search(r'`checks_review`: `"([^"]+)"`', text).group(1)
+        finding_ids = sorted(set(re.findall(r'"finding_id": "([\w-]+-F\d)"', text)))
+        header = rf"answers/{checked_id}\.md \[\w+\] \(sha256 (\w{{64}})"
         record = {
-            "schema": "review-checks/1", "review_id": "CHK-001", "checks_review": "REV-001",
-            "findings_sha256": re.search(r"answers/REV-001\.md \[\w+\] \(sha256 (\w{64})", text).group(1),
+            "schema": "review-checks/1", "review_id": review_id, "checks_review": checked_id,
+            "findings_sha256": re.search(header, text).group(1),
             "subject_commit": commit, "reader": model, "new_findings": [],
             "checks": [
                 {"finding_id": fid, "verdict": verdict, "reason": "Canned reason"}
@@ -36,11 +39,11 @@ def call(method, url, key, body=None, timeout=600):
             ],
         }
     else:
+        subject = json.loads(re.search(r"`subject`: `(.+)`", text).group(1))
         record = {
-            "schema": "review-findings/1", "review_id": "REV-001", "reader": model,
-            "subject": {"commit": commit, "files": ["review_ledger/triage.py"]},
+            "schema": "review-findings/1", "review_id": review_id, "reader": model, "subject": subject,
             "findings": [
-                {"finding_id": f"REV-001-F{n}", "file_line": f"review_ledger/triage.py:{n}",
+                {"finding_id": f"{review_id}-F{n}", "file_line": f"{subject['files'][0]}:{n}",
                  "severity": "low", "claim": f"Canned claim {n}", "verdict": "defect", "patch": None}
                 for n in (1, 2, 3)
             ],
@@ -70,16 +73,14 @@ def quickstart_commands(*steps: int) -> str:
     return "\n".join(blocks)
 
 
-@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
-def test_readme_steps_2_and_3_end_in_a_triage_report(tmp_path: Path) -> None:
-    clone = tmp_path / "review-ledger"
-    (clone / "review_ledger").mkdir(parents=True)
-    shutil.copy(REPO / "review_ledger" / "triage.py", clone / "review_ledger")
-    shutil.copytree(REPO / "examples", clone / "examples")
+def commit_all(folder: Path) -> None:
     identity = ["-c", "user.name=Example", "-c", "user.email=example@example.invalid"]
     for args in (["init", "-q"], ["add", "."], [*identity, "commit", "-q", "-m", "Example"]):
-        subprocess.run(["git", *args], cwd=clone, check=True, capture_output=True)
+        subprocess.run(["git", *args], cwd=folder, check=True, capture_output=True)
 
+
+def run_steps(tmp_path: Path, folder: Path, *steps: int) -> str:
+    """Run the commands of the given steps in ``folder`` and return what they printed."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     runner = tmp_path / "runner.py"
@@ -95,16 +96,46 @@ def test_readme_steps_2_and_3_end_in_a_triage_report(tmp_path: Path) -> None:
         "PATH": f"{bin_dir}{os.pathsep}{env.get('PATH', '')}",
         "PYTHONPATH": str(REPO),
         "TMPDIR": str(tmp_path),
+        "HOME": str(tmp_path),
+        "GEMINI_API_KEY": "your-api-key",
     }
-
     result = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", quickstart_commands(2, 3)],
-        cwd=clone, env=env, capture_output=True, text=True, check=False, timeout=60,
+        ["bash", "-euo", "pipefail", "-c", quickstart_commands(*steps)],
+        cwd=folder, env=env, capture_output=True, text=True, check=False, timeout=60,
     )
-
     assert result.returncode == 0, result.stdout + result.stderr
     assert "REV-001: answered by gemini-3.8-flash" in result.stdout
     assert "CHK-001: answered by gemini-3.6-flash" in result.stdout, "the checker must be another model"
-    report = (clone / "reviews/queue/answers/CHK-001.triage.md").read_text(encoding="utf-8")
+    report = (folder / "reviews/queue/answers/CHK-001.triage.md").read_text(encoding="utf-8")
     assert report in result.stdout
     assert "3 findings: 1 accepted" in report and "1 disputed" in report
+    return report
+
+
+needs_bash = pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
+
+
+@needs_bash
+def test_readme_steps_2_and_3_end_in_a_triage_report(tmp_path: Path) -> None:
+    clone = tmp_path / "review-ledger"
+    (clone / "review_ledger").mkdir(parents=True)
+    shutil.copy(REPO / "review_ledger" / "triage.py", clone / "review_ledger")
+    shutil.copytree(REPO / "examples", clone / "examples")
+    commit_all(clone)
+
+    run_steps(tmp_path, clone, 2, 3)
+
+
+@needs_bash
+def test_readme_step_4_reviews_files_of_another_project(tmp_path: Path) -> None:
+    """The folder holds nothing from this repository, as after a plain ``pip install``."""
+    project = tmp_path / "shop"
+    (project / "src").mkdir(parents=True)
+    for name in ("cart", "tax"):
+        (project / "src" / f"{name}.py").write_text(f"def {name}():\n    return 1\n", encoding="utf-8")
+    commit_all(project)
+
+    report = run_steps(tmp_path, project, 4)
+
+    assert "subject src/cart.py, src/tax.py at " in report
+    assert (tmp_path / "cart-review.json").is_file()
