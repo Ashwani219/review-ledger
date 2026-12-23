@@ -1,0 +1,178 @@
+"""Credential formats that the secret filter refuses before sending and redacts from output.
+
+Every value here is fake and built from repeated characters at run time, so this file itself
+passes the filter (see ``test_tracked_files_raise_nothing``).
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from review_ledger import brief
+from review_ledger._security import SecretFilter
+from review_ledger.providers import PROVIDERS, BriefError
+
+MARK = "[REDACTED]"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def fake(prefix: str, body: str, times: int) -> str:
+    """A fake credential: a known prefix and a repeated body."""
+    return prefix + body * times
+
+
+ANTHROPIC = fake("sk-" + "ant-", "Ab1-", 10)
+OPENAI = fake("sk-" + "proj-", "Ab1_", 12)
+OPENAI_LEGACY = fake("sk-", "Ab1", 16)
+SLACK = "xox" + "b-" + "1" * 11 + "-" + "2" * 12 + "-" + "Ab" * 12
+SLACK_HOOK = "https://hooks.slack" + ".com/services/T" + "A1" * 4 + "/B" + "B2" * 4 + "/" + "Cd" * 12
+STRIPE = fake("sk" + "_live_", "Ab1", 10)
+STRIPE_WEBHOOK = fake("wh" + "sec_", "Ab1", 10)
+GITLAB = fake("gl" + "pat-", "Ab1", 8)
+HUGGINGFACE = fake("hf" + "_", "Ab", 17)
+PYPI = fake("pypi-" + "AgE", "Ab1", 20)
+NPM = fake("npm" + "_", "Ab1", 12)
+GOOGLE_OAUTH = fake("GOC" + "SPX-", "Ab1", 10)
+JWT = ".".join(["ey" + "J" + "hb" * 8, "ey" + "J" + "zd" * 8, "Ab1" * 8])
+AWS_SECRET = "Ab1/" * 10
+DOTENV_VALUE = "Ab1" * 10
+
+
+@pytest.mark.parametrize(
+    ("line", "secret", "rule"),
+    [
+        (f"ANTHROPIC_API_KEY={ANTHROPIC}", ANTHROPIC, "Anthropic key pattern"),
+        (f"key: {OPENAI}", OPENAI, "OpenAI key pattern"),
+        (f"client = OpenAI({OPENAI_LEGACY!r})", OPENAI_LEGACY, "OpenAI key pattern"),
+        (f"SLACK_BOT={SLACK}", SLACK, "Slack token pattern"),
+        (f"webhook: {SLACK_HOOK}", SLACK_HOOK, "Slack token pattern"),
+        (f"stripe.api = {STRIPE}", STRIPE, "Stripe key pattern"),
+        (f"endpoint_secret = '{STRIPE_WEBHOOK}'", STRIPE_WEBHOOK, "Stripe key pattern"),
+        (f"git clone https://oauth2:{GITLAB}@gitlab.example/repo.git", GITLAB, "GitLab token pattern"),
+        (f"huggingface-cli login --token {HUGGINGFACE}", HUGGINGFACE, "Hugging Face token pattern"),
+        (f"[pypi]\nusername = __token__\npassword = {PYPI}\n", PYPI, "PyPI token pattern"),
+        (f"//registry.npmjs.org/:_authToken={NPM}", NPM, "npm token pattern"),
+        (f'"client_secret_x": "{GOOGLE_OAUTH}"', GOOGLE_OAUTH, "Google OAuth client secret pattern"),
+        (f"Cookie: session={JWT}; Path=/", JWT, "JSON Web Token pattern"),
+        (f"curl -H 'Authorization: Bearer {DOTENV_VALUE}'", DOTENV_VALUE, "authorization header"),
+        (f"aws_secret_access_key = {AWS_SECRET}", AWS_SECRET, "credential assignment"),
+        (f"export API_KEY={DOTENV_VALUE}", DOTENV_VALUE, "credential assignment"),
+        (f"DATABASE_PASSWORD={DOTENV_VALUE}  # prod", DOTENV_VALUE, "credential assignment"),
+        (f"service:\n  api_key: {DOTENV_VALUE}\n", DOTENV_VALUE, "credential assignment"),
+        (f"auth:\n  token: {DOTENV_VALUE}\n", DOTENV_VALUE, "credential assignment"),
+        (f"GET /v1/rates?api_key={DOTENV_VALUE}&format=json", DOTENV_VALUE, "credential assignment"),
+        ("DATABASE_URL=postgres://app:" + "Zq9" * 4 + "@db.internal/app", "Zq9" * 4, "password in a URL"),
+        ("redis://default:" + "s3cr" * 3 + "@cache:6379/0", "s3cr" * 3, "password in a URL"),
+        ("redis://:" + "s3cr" * 3 + "@cache:6379/0", "s3cr" * 3, "password in a URL"),
+    ],
+)
+def test_common_formats_are_refused_and_redacted(line, secret, rule):
+    secrets = SecretFilter({})
+    with pytest.raises(BriefError, match=re.escape(f"({rule})")) as exc:
+        secrets.check(line, source="config/settings.env")
+    assert secret not in str(exc.value)
+    cleaned = secrets.text(line)
+    assert MARK in cleaned
+    assert secret not in cleaned
+    assert secrets.clean({"note": [line]}) == {"note": [cleaned]}
+
+
+@pytest.mark.parametrize(
+    ("line", "kept"),
+    [
+        (f"export API_KEY={DOTENV_VALUE}", "export API_KEY="),
+        ("postgres://app:" + "Zq9" * 4 + "@db.internal/app", "postgres://app:"),
+    ],
+)
+def test_name_and_host_stay_readable_when_the_value_is_redacted(line, kept):
+    cleaned = SecretFilter({}).text(line)
+    assert cleaned.startswith(kept + MARK)
+    assert "db.internal" in cleaned or "API_KEY" in cleaned
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # Code that names a credential without holding one.
+        'api_key = os.environ["OPENAI_API_KEY"]',
+        "api_key = settings.provider_api_key_value2",
+        "token = self.fetch_access_token_from_cache()",
+        "password: ${{ secrets.PYPI_PASSWORD }}",
+        "PASSWORD=${DATABASE_PASSWORD_FROM_THE_VAULT}",
+        "next_page_token = response.next_page_token",
+        "max_tokens = 100000000000000000000",
+        'headers = {"Authorization": f"Bearer {key}"}',
+        "Authorization: Bearer <token>",
+        # Placeholders and prose.
+        'OPENAI_API_KEY="sk-..."',
+        "sk-loading-spinner-container-wrapper-element",
+        "the class task-runner-sk-alignment-helper-function",
+        "hf_hub_download_and_cache_everything",
+        "secret: see the vault entry named payments",
+        "postgres://user:password@localhost/db",
+        "https://username:password@example.com/",
+        "mysql://root:${MYSQL_ROOT_PASSWORD}@db/app",
+        "postgres://app:...@db/app",
+        "amqp://guest:guest@localhost//",
+        "redis://:password@localhost:6379",
+        "smtp://mail:<password>@smtp.example.com",
+        "ssh://git@github.com:22/org/repo.git",
+        "git@github.com:org/repo.git",
+        "http://localhost:8080/health",
+        "http://[::1]:8080/",
+        "xoxb-not-a-token",
+        "eyJ.eyJ.sig",
+        "npm_config_cache=/tmp/npm-cache",
+    ],
+)
+def test_look_alikes_are_left_alone(line):
+    secrets = SecretFilter({})
+    secrets.check(line)
+    assert secrets.text(line) == line
+
+
+def test_a_real_token_after_a_name_that_does_not_count_is_still_caught():
+    # The bare assignment does not count (no digit), but the GitHub token inside it does.
+    line = "password = gh" + "p_" + "a" * 36
+    secrets = SecretFilter({})
+    with pytest.raises(BriefError, match=re.escape("(GitHub token pattern)")):
+        secrets.check(line)
+    assert secrets.text(line) == "password = " + MARK
+
+
+@pytest.mark.parametrize("name", sorted(PROVIDERS))
+def test_every_registered_provider_key_is_redacted_from_errors(name, capsys):
+    env_name = PROVIDERS[name].api_key_env
+    key = "q" * 40
+    brief.report_error(f"provider said: bad key {key}", environ={env_name: key})
+    err = capsys.readouterr().err
+    assert key not in err
+    assert MARK in err
+
+
+def test_tracked_files_raise_nothing():
+    """The new patterns must not refuse this repository's own sources, examples or records."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=False
+    )
+    if listed.returncode != 0:
+        pytest.skip("not a git checkout")
+    secrets = SecretFilter({})
+    # The changelog quotes a long placeholder on purpose, to show that it is refused.
+    allowed = {("CHANGELOG.md", "credential assignment")}
+    hits = set()
+    for rel in filter(None, listed.stdout.decode().split("\0")):
+        try:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in text.splitlines():
+            try:
+                secrets.check(line)
+            except BriefError as exc:
+                hits.add((rel, str(exc).rsplit("(", 1)[-1].rstrip(")")))
+    assert hits <= allowed

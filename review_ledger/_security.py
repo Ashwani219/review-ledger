@@ -13,6 +13,9 @@ from typing import Any
 
 from review_ledger.providers import PROVIDERS, BriefError
 
+# A run of key characters with at least one digit and one letter, so that a long word or a
+# kebab-case name such as "sk-loading-spinner-container" is not taken for a key.
+_MIXED = r"(?=[A-Za-z_-]*[0-9])(?=[0-9_-]*[A-Za-z])"
 _SECRET = re.compile(
     r"(?P<private_key>(?s:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
     r"(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)))"
@@ -20,19 +23,97 @@ _SECRET = re.compile(
     # end can be a plain word boundary.
     r"|(?<![A-Za-z0-9])(?:(?P<github>gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
     r"|(?P<google>AIza[A-Za-z0-9_-]{35})|(?P<xai>xai-[A-Za-z0-9_-]{24,})"
-    r"|(?P<aws>AKIA[A-Z0-9]{16}))(?:(?!\w)|(?<=-))"
+    r"|(?P<aws>AKIA[A-Z0-9]{16})"
+    # Anthropic keys also start with "sk-", so they come before the OpenAI pattern.
+    r"|(?P<anthropic>sk-ant-" + _MIXED + r"[A-Za-z0-9_-]{32,})"
+    r"|(?P<openai>sk-(?:proj-|svcacct-|admin-)?" + _MIXED + r"[A-Za-z0-9_-]{32,})"
+    r"|(?P<slack>xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{10,}"
+    r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{20,})"
+    r"|(?P<stripe>(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{24,})"
+    r"|(?P<gitlab>gl(?:pat|dt|rt|ptt|soat)-[A-Za-z0-9_-]{20,})"
+    r"|(?P<huggingface>hf_(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{30,})"
+    r"|(?P<pypi>pypi-AgE[A-Za-z0-9_-]{50,})"
+    r"|(?P<npm>npm_[A-Za-z0-9]{36,})"
+    r"|(?P<google_oauth>GOCSPX-[A-Za-z0-9_-]{24,})"
+    r"|(?P<jwt>eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}))"
+    r"(?:(?!\w)|(?<=-))"
     # The name may be part of a longer one (GEMINI_API_KEY, geminiApiKey) or a quoted key.
-    r"|(?P<assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token)[\"']?\s*[:=]\s*"
+    r"|(?P<assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
+    r"|secret[_-]?access[_-]?key|auth[_-]?token)[\"']?\s*[:=]\s*"
     r"[\"'][A-Za-z0-9_+./=-]{20,}[\"']))"
+    r"|(?P<authorization>(?i:authorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+)"
+    r"[A-Za-z0-9._~+/-]{16,}=*)"
 )
+# Unquoted ``NAME=value`` (.env, .npmrc, .pypirc) and ``name: value`` (YAML) lines, and passwords in
+# connection URLs. These shapes also occur in ordinary code, so a match counts only after
+# ``_checked_value`` has looked at the value; only the value is redacted.
+_CHECKED = re.compile(
+    r"(?P<bare_assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
+    r"|secret[_-]?access[_-]?key|secret[_-]?key|auth[_-]?token|private[_-]?key"
+    r"|password|passwd|secret|token)\s*[:=][ \t]*)"
+    r"(?P<bare_value>[A-Za-z0-9_+./=-]{20,})(?![^\s\"'#,;&)\]}>]))"
+    r"|(?P<url_password>(?i:(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://)(?P<url_user>[^\s:/@\"'<>\[\]]*):"
+    r"(?P<url_value>[^\s:/@\"'<>]+)@)"
+)
+_PLACEHOLDERS = frozenset({"password", "passwd", "pass", "pwd", "secret", "changeme"})
+# A value made only of lowercase words, such as "settings.api_token_value2", is a name in code.
+_WORD_PATH = re.compile(r"[a-z]+[0-9]*(?:[._-][a-z]+[0-9]*)+")
 _RULES = {
     "private_key": "private key block",
     "github": "GitHub token pattern",
     "google": "Google API key pattern",
     "xai": "xAI key pattern",
     "aws": "AWS access key pattern",
+    "anthropic": "Anthropic key pattern",
+    "openai": "OpenAI key pattern",
+    "slack": "Slack token pattern",
+    "stripe": "Stripe key pattern",
+    "gitlab": "GitLab token pattern",
+    "huggingface": "Hugging Face token pattern",
+    "pypi": "PyPI token pattern",
+    "npm": "npm token pattern",
+    "google_oauth": "Google OAuth client secret pattern",
+    "jwt": "JSON Web Token pattern",
     "assignment": "credential assignment",
+    "authorization": "authorization header",
+    "bare_assignment": "credential assignment",
+    "url_password": "password in a URL",
 }
+
+
+def _checked_value(match: re.Match[str]) -> str | None:
+    """Return the group of a ``_CHECKED`` match to redact, or None when the match is no secret."""
+    if match.group("url_value") is not None:
+        value = match.group("url_value")
+        # Placeholders such as ${PASSWORD}, <password>, {password}, %s, ***, ..., the word
+        # "password" itself and a password equal to the user name (guest:guest) stay, so
+        # documentation and examples can still be reviewed.
+        if (
+            value[0] in "$<{%*"
+            or not any(c.isalnum() for c in value)
+            or set(value.lower()) <= {"x"}
+            or value.lower() in _PLACEHOLDERS
+            or value == match.group("url_user")
+        ):
+            return None
+        return "url_value"
+    value = match.group("bare_value")
+    if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+        return None
+    if _WORD_PATH.fullmatch(value):
+        return None
+    return "bare_value"
+
+
+def _redact_checked(match: re.Match[str]) -> str:
+    """Replace only the value of a ``_CHECKED`` match that counts, keeping the name or URL around it."""
+    group = _checked_value(match)
+    if group is None:
+        return match.group(0)
+    start, end = match.span(group)
+    offset = match.start()
+    whole = match.group(0)
+    return whole[: start - offset] + _MARKER + whole[end - offset:]
 _MARKER = "[REDACTED]"
 MIN_KEY_CHARS = 16
 
@@ -196,10 +277,15 @@ class SecretFilter:
     def check(self, text: str, *, source: str = "") -> None:
         """Identify the rejected input and rule without echoing the credential."""
         match = _SECRET.search(text)
+        checked = next(
+            (m for m in _CHECKED.finditer(text) if _checked_value(m) is not None), None
+        )
         if match and match.lastgroup:
             rule = _RULES[match.lastgroup]
         elif any(key.search(text) for key in self._keys):
             rule = "configured API key"
+        elif checked is not None and checked.lastgroup:
+            rule = _RULES[checked.lastgroup]
         else:
             return
         location = f" in {self.text(source)!r}" if source else ""
@@ -209,7 +295,7 @@ class SecretFilter:
         """Redact known keys and recognizable credential patterns."""
         for key in self._keys:
             value = key.sub(_MARKER, value)
-        return _SECRET.sub(_MARKER, value)
+        return _CHECKED.sub(_redact_checked, _SECRET.sub(_MARKER, value))
 
     def clean(self, value: Any) -> Any:
         """Recursively sanitize provider data before serialization."""
