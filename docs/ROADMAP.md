@@ -15,4 +15,3 @@ See [ROADMAP.md](../ROADMAP.md) for current good first issues.
 ### 0.4.0 — Interoperability and reporting
 - Export JSON Schema files for `review-findings/1` and `review-checks/1`.
 - Optional SARIF (Static Analysis Results Interchange Format, used by GitHub Code Scanning) output format from `review-ledger triage triage`.
-- `review-ledger triage init-brief` helper to scaffold a brief with pinned `git rev-parse HEAD` commit metadata.

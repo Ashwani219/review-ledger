@@ -38,6 +38,7 @@ Instead of trusting one AI review or reading every line of every model response,
 ## What it does
 
 1. **Brief runner (`review-ledger brief`)**
+   - Writes the two briefs of a review and its attachment policy from file names (`brief new`), offline.
    - Queues Markdown review prompt files (**briefs**) with a `---`-delimited metadata header (**front matter**) under `<queue>/briefs/<ID>.md` (default queue `reviews/queue`). Any unanswered brief waiting in `<queue>/briefs/` (no matching `<queue>/answers/<ID>.md`) is a **due brief**.
    - Attaches listed repository files with 1-based line numbers and SHA-256 provenance while blocking path traversal (`..`), symbolic links, non-UTF-8 files, and sensitive path patterns (case-insensitive `.env`, `secrets/`, `*.key`, `*.pem`, and `.git` directories or worktree/submodule pointer files).
    - Sends due briefs through a pluggable provider transport (Gemini REST and Grok/xAI Responses API included) with model fallback chains, a **wall-clock run budget** (overall time limit for a `brief run` invocation, default `40` minutes), **Git-ref deduplication (`--skip-same-as`)** (verifies the ref exists and compares fingerprints of the brief bytes, attachment bytes, and effective provider settings against a resolved Git revision such as `origin/main`), advisory queue locking to prevent duplicate sends across concurrent runs, and exit code `3` when time runs out or the API stays overloaded (`"service_busy": true` in `<ID>.failed.json`).
@@ -196,23 +197,30 @@ Grok model with `--model`.
 
 ### 4. Review your own code
 
-Run `review-ledger` from the root of your repository. Start from the same two brief templates:
+`brief new` writes both briefs and the policy from your file names. It works offline and needs no clone of this repository.
+It is newer than release 0.2.2: until the next release, install with
+`pip install git+https://github.com/javadzareei/review-ledger`.
+
+Commit your files first, then run this from the root of your repository, with your own file names:
 
 ```bash
-mkdir -p reviews/queue/briefs
-curl -fsSL -o reviews/queue/briefs/REV-001.md https://raw.githubusercontent.com/javadzareei/review-ledger/main/examples/briefs/REV-001.md
-curl -fsSL -o reviews/queue/briefs/CHK-001.md https://raw.githubusercontent.com/javadzareei/review-ledger/main/examples/briefs/CHK-001.md
+review-ledger brief new src/cart.py src/tax.py --policy ~/cart-review.json
+
+# With the API key from step 2: send the first brief, then the second one to another model
+review-ledger brief run --only REV-001 --policy ~/cart-review.json --model "gemini-3.8-flash"
+review-ledger brief run --only CHK-001 --policy ~/cart-review.json --model "gemini-3.6-flash"
+
+review-ledger triage scan reviews/queue/answers --generated --write
+cat reviews/queue/answers/CHK-001.triage.md
 ```
 
-What to change:
-
-1. **`REV-001.md`:** your files under `attach:` and in the `files` list, the first sentence (what to look for), and `<git-sha>`.
-2. **`CHK-001.md`:** the same files under `attach:`, next to `reviews/queue/answers/REV-001.md`.
-3. **The policy file:** the same paths, written the same way. Keep it outside the repository and pass its absolute path.
-4. **The next review:** new IDs, for example `REV-002` and `CHK-002`, in the file names and in the text of both briefs. A recorded
-   answer is never replaced, so a brief that already has one is not sent again.
-
-Send `REV-001` first (`--only REV-001`), because `CHK-001` attaches its answer.
+- **Send `REV-001` first**, because `CHK-001` attaches its answer. Read that answer before you send it to the second model.
+- **What to look for:** `--focus "lost updates and race conditions"` replaces the default question. You can also edit the briefs.
+- **The policy** approves exactly these files and the first answer. It never goes into the repository, and an existing file is
+  not replaced. Without `--policy` the command prints it, so that you can save it yourself.
+- **The commit:** the briefs name the current commit, so files with changes that are not committed are refused.
+  `--allow-dirty` accepts them.
+- **The next review** gets the next free number, here `REV-002` and `CHK-002`. No brief or answer is ever replaced.
 
 ### More about brief runs
 
@@ -303,6 +311,7 @@ Run `review-ledger --version` to print the installed version, or pass `-h` to an
 
 | Command | Purpose | Key flags and defaults |
 |---|---|---|
+| `review-ledger brief new FILE...` | Write both briefs and the policy for a review of these files; sends nothing | `--root .`, `--queue reviews/queue`, `--policy PATH` (a new file outside the repository; printed without it), `--focus TEXT`, `--provider gemini\|grok` (default: from `config.json`, or `gemini`), `--allow-dirty` |
 | `review-ledger brief run` | Send unanswered briefs in `<queue>/briefs/` | `--root .`, `--queue reviews/queue`, `--max 3`, `--only ID`, `--skip-same-as REF`, `--budget-minutes 40`, `--max-tokens-per-run N`, `--max-cost-usd USD`, `--provider gemini\|grok`, `--model ID`, `--config PATH`, `--policy PATH`, `--revision REF`, `--output-dir PATH` |
 | `review-ledger brief probe` | List accessible models and test text + code execution (needs only the provider's API key) | `--provider gemini\|grok` (default `gemini`), `--extra-model ID` (repeatable), `--budget-minutes 40`, `--out-dir DIR`, `--id ID`, `--json` |
 | `review-ledger triage check PATH...` | Validate one or more Markdown or `.json` records | Positional `paths` (`review-findings/1` or `review-checks/1`) |
@@ -403,6 +412,8 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 | `2` | Invalid brief, bad configuration, invalid flags/Git ref/path/symlink, missing API key, or a file error on one brief (the other briefs still run). |
 | `3` | Every model tried was busy: rate limiting (HTTP `429`), transient overload (HTTP `500`/`502`/`503`/`504`), a timeout or dropped connection, or an exhausted wall-clock budget (`"service_busy": true` in `<ID>.failed.json`). Retry later. |
 
+`review-ledger brief new` exits `0` when it wrote the briefs, and `2` when it wrote nothing.
+
 `review-ledger triage ...` commands exit `0` on success and `1` on validation or I/O errors (or `2` on invalid CLI arguments).
 
 ## Cost, provider terms, and security
@@ -460,7 +471,7 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 - **Exit code `2` on `brief run`:**
   Check stderr (or GitHub Actions annotations) for: missing `GEMINI_API_KEY` or `XAI_API_KEY`; `no model configured` (set `REVIEW_LEDGER_MODEL`, `GEMINI_MODEL`/`XAI_MODEL`, `--model`, `<queue>/config.json`, or `model:`); the placeholder `"<git-sha>"` still in the brief; missing, unapproved or denied `attach:` path (including symlinks, `..`, or `attach_max_chars` exceeded); invalid front matter (`thinking: off` is rejected on non-`gemini-2.*` models; `url_context: true` or numeric `thinking` budgets are rejected on `grok`; `mode: answer` requires a non-empty prompt).
 - **`subject_commit must be a lowercase Git revision in hex`:**
-  The first brief was sent with `<git-sha>` still in it (releases up to 0.2.2 allow that), and the checker copied it. Recorded answers are not edited, so send a new pair of briefs, for example `REV-002` and `CHK-002`, with the output of `git rev-parse HEAD`.
+  The first brief was sent with `<git-sha>` still in it (releases up to 0.2.2 allow that), and the checker copied it. Recorded answers are not edited, so send a new pair of briefs; `brief new` fills in the commit.
 - **Why was my brief skipped (`no brief is waiting for an answer`)?**
   `brief run` looks in `reviews/queue/briefs/` below the current directory, so start it in the root of your repository or pass `--root`.
   `brief run` reuses a complete answer for the same input fingerprint, including when it needs to restore the output files. A brief that already has a non-empty `<queue>/answers/<ID>.md` is not sent again, even after its attachments, settings or `--revision` change, so the recorded answer stays as it is; add a new brief to review changed inputs. It also skips briefs with matching fingerprints at `--skip-same-as REF`, files named `README.md`, files outside `--only`, and sends beyond `--max` (default `3`), `--max-tokens-per-run` or `--max-cost-usd`.

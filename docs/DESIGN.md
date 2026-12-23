@@ -8,6 +8,7 @@
 review_ledger/
   _security.py         # External attachment allowlist, containment/symlink checks, credential scan & redaction
   brief.py             # Provider-neutral brief parser, attachments, queue runner, provenance
+  brief_new.py         # `brief new`: writes both briefs and the policy from file names, offline
   triage.py            # Fence parser, schema validation, pairing, deterministic spot-check, Markdown renderer
   cli.py               # Unified CLI: `review-ledger brief ...` and `review-ledger triage ...`
   providers/
@@ -47,6 +48,16 @@ Files listed under `attach:` are validated before reading:
 - Scans prompts and attachments for configured provider keys (values of 16 characters or more) and recognizable credential patterns before sending, and redacts matches in saved responses, diagnostics, failure records and triage reports (`review_ledger/_security.py`). Attachments and briefs are read with `read_no_follow()`, which opens each folder relative to the one before it with `O_NOFOLLOW`. Each attached file is framed by `=== FILE path [tag] ...` and `=== END FILE path [tag] ===` lines with a fresh random tag that does not occur in the file, and a note at the top of the attachments tells the model that only lines with the matching tag start or end a file. Text printed to the terminal goes through `terminal_text()`, which shows control characters as escapes. Pattern checks do not detect arbitrary confidential prose, so inspect approved files and outputs before sending or publishing.
 - Pre-checks file byte size (`st_size`) against the remaining `attach_max_chars * 4` budget before reading bytes, and enforces `attach_max_chars` across the combined attached text.
 - Prepends 1-based line numbers to every line and records `path`, `sha256`, and `bytes` in the rendered answer's front matter header.
+
+### Writing briefs from file names (`review_ledger/brief_new.py`)
+
+`brief new FILE...` writes `REV-NNN.md`, `CHK-NNN.md` and the policy without a network request:
+- The files go through the same `attachments()` as in `brief run`. Names that a finding could not cite as `path:line`, or that front matter cannot hold, are refused too.
+- The briefs name the resolved `HEAD`. A file that differs from it is refused unless `--allow-dirty` is given; bytes that differ only because Git converts them (line endings, filters) do not count.
+- `NNN` is one higher than every number in `briefs/`, `answers/` and `answers/.runs/`. All files are created exclusively, so nothing is replaced, and a failure removes the files of that call.
+- The policy is a person's approval. It is written only to a place that the person names, outside the Git work tree, and printed otherwise. It approves the reviewed files and the first answer, which the second brief attaches.
+- When the files leave too little room for that answer, the second brief raises `attach_max_chars` by 100,000.
+- The text of both briefs is the same as in `examples/briefs/`; a test compares them.
 
 ### Immutability, failures, concurrency, and provenance
 
