@@ -305,6 +305,29 @@ and escalation reasons. Repository-relative paths preserve line numbers and incl
 `none`, absolute paths and parent traversal produce results without a source location, so they
 cannot be annotated inline. The example records refer to fictional source files.
 
+## Summary comment on a pull request
+
+```bash
+review-ledger triage triage REV.findings.md CHK.checks.md --json triage.json --md triage.md
+review-ledger triage comment triage.json --pr 42 --ledger-url https://github.com/OWNER/REPO/tree/main/reviews
+```
+
+`triage comment` reads one or more reports written by `triage triage --json` and posts one comment on
+the pull request: counts per severity, how many findings were accepted and escalated, the escalated
+findings in a short table, and the ledger link. The comment starts with a hidden line
+`<!-- review-ledger:summary key=default -->`. The next run looks for a comment with that line written
+by `--comment-author` (default `github-actions[bot]`) and edits it, so the pull request keeps one
+summary. `--key NAME` keeps a second summary apart.
+
+It needs `GITHUB_TOKEN` with `pull-requests: write` and nothing else; `GITHUB_REPOSITORY` and
+`GITHUB_API_URL` come from Actions, or pass `--repo` and `--api-url`. Only the triage reports are read,
+never records, briefs or attached files. Model text is cut to one line, shortened and escaped, so it
+cannot add mentions, HTML, links or images. Long runs list the first 50 escalated findings and say how
+many more there are. `--dry-run` prints the comment and sends nothing. On a pull request from a fork
+the token is read-only: the command posts nothing and exits `3`.
+[examples/workflows/review-comment.yml](examples/workflows/review-comment.yml) runs it for pull
+requests from branches of the same repository only.
+
 ## CLI reference
 
 Run `review-ledger --version` to print the installed version, or pass `-h` to any subcommand.
@@ -319,6 +342,7 @@ Run `review-ledger --version` to print the installed version, or pass `-h` to an
 | `review-ledger triage triage FINDINGS CHECKS` | Pair findings (first) with checks (second) and render triage report | `--md FILE` (suppresses stdout), `--json FILE`, `--sarif FILE`, `--escalate-severities critical,high,medium`, `--sample-size 1` |
 | `review-ledger triage scan DIR...` | Scan directories, validate records, and pair checks with findings (pass answer/record dirs such as `reviews/queue/answers` or `examples/records`, not a parent dir mixing briefs or duplicate copies) | `--write` (writes `<checks-stem>.triage.md` beside checks; errors on filename collisions), `--known PATH` (allowlist kept outside the reviewed repository; none by default), `--summary-json PATH` (writes counts of validated records, paired triages, escalated items, known-invalid matches and errors as JSON; same containment and no-link checks as the Markdown reports; written even when records are invalid, not when the scan itself fails), `--escalate-severities critical,high,medium`, `--sample-size 1`; exits `1` on nonexistent/non-directory paths or invalid records |
 | `review-ledger triage answer PATH --id ID` | Strictly validate one expected answer (single last-in-file block for Markdown) | `--id ID` (required), `--commit SHA` (optional >= 7-char hex prefix for findings) |
+| `review-ledger triage comment REPORT...` | Post one summary comment of triage JSON reports on a pull request, and edit it on later runs | `--pr N` (required to post), `--ledger-url URL`, `--key default`, `--comment-author github-actions[bot]`, `--repo OWNER/NAME`, `--api-url URL`, `--dry-run` (prints, sends nothing); needs `GITHUB_TOKEN`; exits `3` when the token may not comment |
 | `review-ledger triage schema` | Print JSON Schema Draft 2020-12 definitions for `review-findings/1` and `review-checks/1` | `--schema all\|findings\|checks` (default `all`), `--legacy` (optional unbound checks schema) |
 
 ## Configuration (`<queue>/config.json`)
@@ -414,7 +438,7 @@ Briefs live at `<queue>/briefs/<ID>.md` (filenames must match `^[A-Za-z0-9][A-Za
 
 `review-ledger brief new` exits `0` when it wrote the briefs, and `2` when it wrote nothing.
 
-`review-ledger triage ...` commands exit `0` on success and `1` on validation or I/O errors (or `2` on invalid CLI arguments).
+`review-ledger triage ...` commands exit `0` on success and `1` on validation or I/O errors (or `2` on invalid CLI arguments). `triage comment` exits `3` when GitHub refuses the token (HTTP `401`, `403` or `404`, as on a pull request from a fork); nothing was posted.
 
 ## Cost, provider terms, and security
 
