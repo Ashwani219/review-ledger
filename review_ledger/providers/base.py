@@ -186,17 +186,23 @@ def clamp_timeout(
 
 def response_blocks(
     response: HTTPResponse, deadline: float, idle_timeout: float,
+    start_deadline: Callable[[], float | None] = lambda: None,
 ) -> Iterator[bytes]:
-    """Read bounded blocks under an absolute deadline and a per-read idle timeout."""
+    """Read bounded blocks under an absolute deadline and a per-read idle timeout.
+
+    While ``start_deadline`` returns a time, that time limits the wait instead of the idle timeout.
+    """
     while True:
-        remaining = deadline - time.monotonic()
+        now = time.monotonic()
+        start = start_deadline()
+        remaining = deadline - now if start is None else min(deadline, start) - now
         if remaining <= 0:
             raise TimeoutError("response read exceeded its deadline")
         # urllib returns an http.client.HTTPResponse backed by a SocketIO buffered reader.
         reader = getattr(response, "fp", None)
         socket = getattr(getattr(reader, "raw", None), "_sock", None)
         if socket is not None:
-            socket.settimeout(min(idle_timeout, remaining))
+            socket.settimeout(min(idle_timeout, remaining) if start is None else remaining)
         read = getattr(response, "read1", None)
         if read is None:
             block = response.read()
@@ -215,6 +221,7 @@ def response_blocks(
 
 def response_lines(
     response: HTTPResponse, deadline: float, idle_timeout: float,
+    start_deadline: Callable[[], float | None] = lambda: None,
 ) -> Iterator[bytes]:
     """Yield SSE lines while retaining partial events at response block boundaries."""
     if not hasattr(response, "read1"):
@@ -226,7 +233,7 @@ def response_lines(
             yield line
         return
     pending = bytearray()
-    for block in response_blocks(response, deadline, idle_timeout):
+    for block in response_blocks(response, deadline, idle_timeout, start_deadline):
         start = 0
         while (end := block.find(b"\n", start)) >= 0:
             pending.extend(block[start:end + 1])
