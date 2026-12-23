@@ -1,7 +1,7 @@
 # Upgrade plan: OpenAI-compatible and Anthropic providers
 
-Status: planned, help wanted. Tracks issues #2 and #3 and the 0.3.0 milestone in
-[docs/ROADMAP.md](../ROADMAP.md). Revised on 2026-12-22 after trying both routes against real local servers.
+Status: planned, help wanted. Tracks issues #2 and #3 and the milestone "Additional providers and richer
+configuration" in [docs/ROADMAP.md](../ROADMAP.md). Revised on 2026-12-22 after trying both routes against real local servers.
 
 **The decision in short.** `provider: openai` uses the Responses API, with the transport that already exists for
 Grok, and an address the user can change. That covers OpenAI, the common local servers and several hosted
