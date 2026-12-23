@@ -10,6 +10,7 @@ You can now start a review of your own code from file names, and stop a run at a
 - `brief run` can stop at a token or cost limit: `--max-tokens-per-run` and `--max-cost-usd`, or `max_tokens_per_run` and `max_cost_usd` in `config.json`. Gemini reports no cost, so a cost limit refuses its briefs.
 - `brief run` refuses a brief that still has the `"<git-sha>"` placeholder before sending it, says where it wrote an answer, and says when nothing was due; the errors about attachments and the policy file name the file and what to do.
 - An answer that was cut off now says which limit it reached, how much of it was thinking, and which settings of the brief to change. The example briefs and `brief new` use low thinking, a streamed answer and 32,768 output tokens, because 16,384 at medium thinking was too little for a real review and a long answer in one piece can hit the ten-minute limit.
+- A streamed answer may take 600 seconds to start, as long as an answer in one piece. Before, it was given up after 240 seconds without data, also when the model was only slow to begin.
 - Reading a brief no longer slows down badly on a front matter line with a very long run of spaces.
 
 ## 0.2.2 (2026-12-22)
