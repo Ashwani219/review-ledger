@@ -198,8 +198,7 @@ Grok model with `--model`.
 ### 4. Review your own code
 
 `brief new` writes both briefs and the policy from your file names. It works offline and needs no clone of this repository.
-It is newer than release 0.2.2: until the next release, install with
-`pip install git+https://github.com/javadzareei/review-ledger`.
+It is new in 0.3.0; if your version is older, run `pip install --upgrade review-ledger` first.
 
 Commit your files first, then run this from the root of your repository, with your own file names:
 
