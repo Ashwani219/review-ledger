@@ -23,13 +23,14 @@ _SECRET = re.compile(
     # end can be a plain word boundary.
     r"|(?<![A-Za-z0-9])(?:(?P<github>gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
     r"|(?P<google>AIza[A-Za-z0-9_-]{35})|(?P<xai>xai-[A-Za-z0-9_-]{24,})"
-    r"|(?P<aws>AKIA[A-Z0-9]{16})"
+    r"|(?P<aws>(?:AKIA|ASIA)[A-Z0-9]{16})"
     # Anthropic keys also start with "sk-", so they come before the OpenAI pattern.
     r"|(?P<anthropic>sk-ant-" + _MIXED + r"[A-Za-z0-9_-]{32,})"
     r"|(?P<openai>sk-(?:proj-|svcacct-|admin-)?" + _MIXED + r"[A-Za-z0-9_-]{32,})"
-    r"|(?P<slack>xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{10,}"
+    r"|(?P<slack>xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Z0-9]{6,}-[0-9]{6,}-[A-Za-z0-9]{20,}"
     r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{20,})"
     r"|(?P<stripe>(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{24,})"
+    r"|(?P<sendgrid>SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,})"
     r"|(?P<gitlab>gl(?:pat|dt|rt|ptt|soat)-[A-Za-z0-9_-]{20,})"
     r"|(?P<huggingface>hf_(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{30,})"
     r"|(?P<pypi>pypi-AgE[A-Za-z0-9_-]{50,})"
@@ -44,13 +45,14 @@ _SECRET = re.compile(
     r"|(?P<authorization>(?i:authorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+)"
     r"[A-Za-z0-9._~+/-]{16,}=*)"
 )
-# Unquoted ``NAME=value`` (.env, .npmrc, .pypirc) and ``name: value`` (YAML) lines, and passwords in
-# connection URLs. These shapes also occur in ordinary code, so a match counts only after
+# ``NAME=value`` (.env, .npmrc, .pypirc), ``name: value`` (YAML) and ``"name": "value"`` (JSON,
+# TOML, settings files) under a credential-like name, quoted or not, and passwords in connection
+# URLs. These shapes also occur in ordinary code, so a match counts only after
 # ``_checked_value`` has looked at the value; only the value is redacted.
 _CHECKED = re.compile(
     r"(?P<bare_assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
     r"|secret[_-]?access[_-]?key|secret[_-]?key|auth[_-]?token|private[_-]?key"
-    r"|password|passwd|secret|token)\s*[:=][ \t]*)"
+    r"|password|passwd|passphrase|secret|token)[\"']?\s*[:=][ \t]*[\"']?)"
     r"(?P<bare_value>[A-Za-z0-9_+./=-]{20,})(?![^\s\"'#,;&)\]}>]))"
     r"|(?P<url_password>(?i:(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://)(?P<url_user>[^\s:/@\"'<>\[\]]*):"
     r"(?P<url_value>[^\s:/@\"'<>]+)@)"
@@ -68,6 +70,7 @@ _RULES = {
     "openai": "OpenAI key pattern",
     "slack": "Slack token pattern",
     "stripe": "Stripe key pattern",
+    "sendgrid": "SendGrid key pattern",
     "gitlab": "GitLab token pattern",
     "huggingface": "Hugging Face token pattern",
     "pypi": "PyPI token pattern",
@@ -89,7 +92,8 @@ def _checked_value(match: re.Match[str]) -> str | None:
         # "password" itself and a password equal to the user name (guest:guest) stay, so
         # documentation and examples can still be reviewed.
         if (
-            value[0] in "$<{%*"
+            value[0] in "$<{*"
+            or value[0] == "%" and not re.match(r"%[0-9A-Fa-f]{2}", value)
             or not any(c.isalnum() for c in value)
             or set(value.lower()) <= {"x"}
             or value.lower() in _PLACEHOLDERS
@@ -100,7 +104,8 @@ def _checked_value(match: re.Match[str]) -> str | None:
     value = match.group("bare_value")
     if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
         return None
-    if _WORD_PATH.fullmatch(value):
+    # A path such as /run/secrets/db_password is where a secret is kept, not the secret.
+    if value.startswith("/") or _WORD_PATH.fullmatch(value):
         return None
     return "bare_value"
 

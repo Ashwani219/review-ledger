@@ -40,6 +40,9 @@ GOOGLE_OAUTH = fake("GOC" + "SPX-", "Ab1", 10)
 JWT = ".".join(["ey" + "J" + "hb" * 8, "ey" + "J" + "zd" * 8, "Ab1" * 8])
 AWS_SECRET = "Ab1/" * 10
 DOTENV_VALUE = "Ab1" * 10
+AWS_TEMPORARY = "AS" + "IA" + "A1" * 8
+SLACK_APP = "xa" + "pp-1-" + "A1" * 5 + "-" + "1" * 12 + "-" + "Ab1" * 8
+SENDGRID = "S" + "G." + "Ab1" * 8 + "." + "Cd2" * 15
 
 
 @pytest.mark.parametrize(
@@ -68,6 +71,17 @@ DOTENV_VALUE = "Ab1" * 10
         ("DATABASE_URL=postgres://app:" + "Zq9" * 4 + "@db.internal/app", "Zq9" * 4, "password in a URL"),
         ("redis://default:" + "s3cr" * 3 + "@cache:6379/0", "s3cr" * 3, "password in a URL"),
         ("redis://:" + "s3cr" * 3 + "@cache:6379/0", "s3cr" * 3, "password in a URL"),
+        ("postgres://app:%21" + "Zq9" * 3 + "@db/x", "%21" + "Zq9" * 3, "password in a URL"),
+        # Quoted values under the generic names (JSON, TOML, Django settings, .env with quotes).
+        (f'{{"password": "{DOTENV_VALUE}"}}', DOTENV_VALUE, "credential assignment"),
+        (f"token: '{DOTENV_VALUE}'", DOTENV_VALUE, "credential assignment"),
+        (f'SECRET_KEY = "{DOTENV_VALUE}"', DOTENV_VALUE, "credential assignment"),
+        (f"DB_PASSWORD='{DOTENV_VALUE}'", DOTENV_VALUE, "credential assignment"),
+        (f'[db]\npassword = "{DOTENV_VALUE}"\n', DOTENV_VALUE, "credential assignment"),
+        (f"GPG_PASSPHRASE={DOTENV_VALUE}", DOTENV_VALUE, "credential assignment"),
+        (f"AWS_ACCESS_KEY_ID={AWS_TEMPORARY}", AWS_TEMPORARY, "AWS access key pattern"),
+        (f"SLACK_APP_TOKEN={SLACK_APP}", SLACK_APP, "Slack token pattern"),
+        (f"sendgrid.api = {SENDGRID}", SENDGRID, "SendGrid key pattern"),
     ],
 )
 def test_common_formats_are_refused_and_redacted(line, secret, rule):
@@ -116,6 +130,12 @@ def test_name_and_host_stay_readable_when_the_value_is_redacted(line, kept):
         "postgres://user:password@localhost/db",
         "https://username:password@example.com/",
         "mysql://root:${MYSQL_ROOT_PASSWORD}@db/app",
+        "postgres://app:%s@db/app",
+        "postgres://app:%(password)s@db/app",
+        "password=/run/secrets/db_password_v2",
+        'SECRET_KEY = "/run/secrets/django_secret_key_v2"',
+        '"password": "settings.database_password_value2"',
+        "token: 'response.next_page_token_v2'",
         "postgres://app:...@db/app",
         "amqp://guest:guest@localhost//",
         "redis://:password@localhost:6379",
