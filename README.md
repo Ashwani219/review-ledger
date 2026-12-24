@@ -315,7 +315,7 @@ review-ledger triage triage REV.findings.md CHK.checks.md --json triage.json --m
 review-ledger triage comment triage.json --pr 42 --ledger-url https://github.com/OWNER/REPO/tree/main/reviews
 ```
 
-`triage comment` reads one or more reports written by `triage triage --json` and posts one comment on
+New in 0.4.0. `triage comment` reads one or more reports written by `triage triage --json` and posts one comment on
 the pull request: counts per severity, how many findings were accepted and escalated, the escalated
 findings in a short table, and the ledger link. The comment starts with a hidden line
 `<!-- review-ledger:summary key=default -->`. The next run looks for a comment with that line written
