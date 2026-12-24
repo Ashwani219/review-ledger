@@ -171,6 +171,12 @@ def test_look_alikes_are_left_alone(line):
         "password=" * 30000 + "!",
         "token=" * 40000 + "!",
         "xpassword=" * 30000 + "!",
+        # The same, with a run that ends where a value may end.
+        "password=" * 30000,
+        "password=" * 30000 + "1",
+        "token=" * 40000 + "\n",
+        "/token=" * 40000 + "1",
+        "a_b/token=" * 30000 + " ",
     ],
 )
 def test_long_path_like_values_are_checked_in_linear_time(line):

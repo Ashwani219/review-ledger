@@ -129,14 +129,31 @@ def _checked_spans(text: str) -> list[tuple[int, int, str]]:
     """Find the values to refuse and redact as ``(start, end, rule)``, in order and not overlapping."""
     found: list[tuple[int, int, str]] = []
     run_start = run_end = -1
+    run_ends_well = counted = False
+    last_digit = last_alpha = -1
     for name in _BARE_NAME.finditer(text):
         start = name.end()
         if not run_start <= start <= run_end:
             run_start, run_end = start, _VALUE_RUN.match(text, start).end()
-        end = run_end
-        follower = text[end] if end < len(text) else " "
-        if (follower.isspace() or follower in _VALUE_END) and _bare_value_counts(text[start:end]):
-            found.append((start, end, _RULES["bare_assignment"]))
+            follower = text[run_end] if run_end < len(text) else " "
+            run_ends_well = follower.isspace() or follower in _VALUE_END
+            # The last digit and the last letter of the run decide for every name inside it, so
+            # the run is read once, not once per name.
+            last_digit = last_alpha = -1
+            for i in range(run_end - 1, start - 1, -1):
+                if last_digit < 0 and text[i].isdigit():
+                    last_digit = i
+                elif last_alpha < 0 and text[i].isalpha():
+                    last_alpha = i
+                if last_digit >= 0 and last_alpha >= 0:
+                    break
+            counted = False
+        # Once a value counts it covers the rest of the run, so later names inside it add nothing.
+        if counted or not run_ends_well or min(last_digit, last_alpha) < start:
+            continue
+        if _bare_value_counts(text[start:run_end]):
+            counted = True
+            found.append((start, run_end, _RULES["bare_assignment"]))
     for url in _URL_PASSWORD.finditer(text):
         if _url_password_counts(url):
             found.append((*url.span("url_value"), _RULES["url_password"]))
