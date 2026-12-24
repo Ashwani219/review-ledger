@@ -321,8 +321,8 @@ summary. `--key NAME` keeps a second summary apart.
 
 It needs `GITHUB_TOKEN` with `pull-requests: write` and nothing else; `GITHUB_REPOSITORY` and
 `GITHUB_API_URL` come from Actions, or pass `--repo` and `--api-url`. Only the triage reports are read,
-never records, briefs or attached files. Model text is cut to one line, shortened and escaped, so it
-cannot add mentions, HTML, links or images. Long runs list the first 50 escalated findings and say how
+never records, briefs or attached files. Model text is redacted, cut to one line, shortened and put
+in a code span, so it cannot add mentions, issue links, HTML, links, emoji or images. Long runs list the first 50 escalated findings and say how
 many more there are. `--dry-run` prints the comment and sends nothing. On a pull request from a fork
 the token is read-only: the command posts nothing and exits `3`.
 [examples/workflows/review-comment.yml](examples/workflows/review-comment.yml) runs it for pull

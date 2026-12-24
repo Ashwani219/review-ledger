@@ -201,20 +201,87 @@ def test_dry_run_and_bad_input_send_nothing(tmp_path, github, env, capsys):
     assert github.requests == []
 
 
-def test_model_text_cannot_add_mentions_html_links_or_images(tmp_path, github, env):
+def test_model_text_stays_inside_a_code_span(tmp_path, github, env):
     claim = (
-        "@octocat @org/team please look <img src=x onerror=alert(1)> <!-- hidden --> "
-        "[click](https://evil.example) ![pixel](https://evil.example/p.png) #12 | col https://evil.example"
+        "@octocat @org/team #12 owner/repo#3 GH-4 www.example.com a@b.org :tada: $x^2$ "
+        "<img src=x> [click](https://evil.example) ![p](https://evil.example/p.png) a`b | c"
     )
     assert run(str(hostile_report(tmp_path, claim)), "--pr", "7") == 0
     body = github.comments[0]["body"]
-    table = body.split("#### Escalated", 1)[1]
-    for raw in ("@", "<", ">", "](", "![", " #12", "https://evil"):
-        assert raw not in table, raw
-    assert "&#64;octocat" in table and "&#60;img" in table
-    # The model text stays in one cell of the row.
-    row = next(line for line in table.splitlines() if line.startswith("| REV-001 | F0 "))
-    assert row.count(" | ") == 5
+    row = next(line for line in body.splitlines() if line.startswith("| `REV-001` | `F0` "))
+    cells = re.split(r"(?<!\\)\|", row.strip())[1:-1]
+    assert len(cells) == 6, cells
+    claim_cell = cells[4].strip()
+    # One code span: GitHub links, mentions and renders nothing inside it.
+    assert claim_cell.startswith("`") and claim_cell.endswith("`") and claim_cell.count("`") == 2
+    assert "@octocat" in claim_cell and "a'b \\| c" in claim_cell
+    assert "&#" not in row  # no entities, which GitHub would decode before linking
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "A" * 36,
+        "AKIA" + "B" * 16,
+        'api_key = "' + "C" * 32 + '"',
+    ],
+)
+def test_secrets_are_redacted_before_shortening(tmp_path, secret):
+    # The secret starts just before the cut, so shortening first would leave half of it readable.
+    claim = "x" * (pr_comment.MAX_CLAIM - 10) + " " + secret
+    report = hostile_report(tmp_path, claim)
+    body = pr_comment.render_summary(pr_comment.load_reports([report]))
+    assert secret[:12] not in body and secret[-8:] not in body
+    short = pr_comment.render_summary(pr_comment.load_reports([hostile_report(tmp_path, secret)]))
+    assert "[REDACTED]" in short and secret not in short
+
+
+@pytest.mark.parametrize("status", [301, 307, 204])
+def test_a_redirect_or_empty_answer_is_not_success(tmp_path, env, status, capsys):
+    calls = []
+
+    def transport(method, url, headers, data):
+        calls.append(method)
+        if method == "GET":
+            return 200, b"[]"
+        return status, b""
+
+    args = cli.build_parser().parse_args(["triage", "comment", str(example_report(tmp_path)), "--pr", "7"])
+    code = pr_comment.dispatch(args, environ=env, transport=transport)
+    out = capsys.readouterr()
+    # 204 is a success code, but no comment came back: that is not a confirmed post either.
+    assert code == 1 and "created" not in out.out
+    assert ("did not confirm" in out.err) if status == 204 else ("HTTP" in out.err)
+    assert calls == ["GET", "POST"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"counts": {"accepted": [1], "escalated": 0}},
+        {"counts": {"accepted": 0, "escalated": "2"}},
+        {"new_findings": 5},
+        {"findings_review": ["x"]},
+        {"rows": [{"severity": ["high"], "escalated": ["x"]}]},
+    ],
+)
+def test_wrong_types_give_a_clean_error(tmp_path, change, capsys):
+    report = json.loads(example_report(tmp_path).read_text())
+    for key, value in change.items():
+        if key == "counts":
+            report["counts"].update(value)
+        else:
+            report[key] = value
+    path = tmp_path / "typed.json"
+    path.write_text(json.dumps(report))
+    capsys.readouterr()
+    code = run(str(path), "--dry-run")
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    if "rows" in change:
+        assert code == 0  # a severity of the wrong type is simply not counted
+    else:
+        assert code == 1 and "wrong type" in err
 
 
 def test_too_long_text_is_cut_to_fit_one_comment(tmp_path, github, env):

@@ -6,7 +6,8 @@ writes all of that as a single comment on the pull request. The comment starts w
 the next run finds the comment by that marker and by its author and edits it instead of adding another.
 
 Only the triage reports are read: no record, brief or attached file. Model text from the reports is
-cut short and escaped, so it cannot add HTML, mentions, links or images to the comment.
+redacted, cut short and put in code spans, so it cannot add HTML, mentions, issue links, autolinks,
+emoji, formulas or images to the comment.
 Nothing is sent to GitHub unless this command is called, and ``--dry-run`` prints the comment instead.
 """
 
@@ -55,16 +56,22 @@ def marker(key: str) -> str:
     return f"{MARKER_PREFIX} key={key} -->"
 
 
-def _plain(value: Any, limit: int) -> str:
-    """Make model text safe for one Markdown table cell: one line, no HTML, mentions, links or images."""
-    text = " ".join(str(value if value is not None else "").split())
+def _plain(value: Any, limit: int, secrets: SecretFilter | None = None) -> str:
+    """Make model text inert in one Markdown table cell: redacted, one line, shortened, in a code span.
+
+    GitHub decodes HTML entities before it looks for mentions, issue references, autolinks, emoji and
+    math, so escaping is not enough. Text inside a code span is shown as it is and never linked.
+    """
+    text = str(value if value is not None else "")
+    text = (secrets or SecretFilter()).text(text)
+    text = " ".join(text.split())
     text = "".join(ch if ch.isprintable() else "\ufffd" for ch in text)
     if len(text) > limit:
         text = text[: limit - 1].rstrip() + "\u2026"
-    # Entities keep the characters readable but stop GitHub from treating them as markup:
-    # @ (mentions), # (issue links), < > & (HTML), [ ] ! ( ) (links and images), ` * _ ~ \ (formatting),
-    # | (table cells), : (bare autolinks such as https://...).
-    return re.sub(r"[@#<>&\[\]!()`*_~\\|:]", lambda m: f"&#{ord(m[0])};", text)
+    if not text:
+        return ""
+    # A backtick would end the span; a pipe ends the table cell even inside a span unless escaped.
+    return "`" + text.replace("`", "'").replace("|", "\\|") + "`"
 
 
 def load_reports(paths: list[Path]) -> list[dict[str, Any]]:
@@ -79,10 +86,19 @@ def load_reports(paths: list[Path]) -> list[dict[str, Any]]:
             doc.get("rows"), list
         ):
             raise CommentError(f"{path}: not a triage report written by 'triage triage --json'")
+        counts = doc["counts"]
+        if any(not _is_count(counts.get(key, 0)) for key in ("accepted", "escalated")) or not isinstance(
+            doc.get("new_findings", []), list
+        ) or not isinstance(doc.get("findings_review", ""), str):
+            raise CommentError(f"{path}: a count or list in the triage report has the wrong type")
         reports.append(doc)
     if not reports:
         raise CommentError("no triage report given")
     return reports
+
+
+def _is_count(value: Any) -> bool:
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
 
 
 def _items(report: dict[str, Any]) -> list[dict[str, Any]]:
@@ -99,6 +115,7 @@ def render_summary(
     max_body: int = MAX_BODY,
 ) -> str:
     """Return the comment body: marker, counts per severity, accepted and escalated, and the ledger link."""
+    secrets = SecretFilter()
     per_severity = dict.fromkeys(SEVERITIES, 0)
     accepted = escalated = findings = 0
     escalated_rows: list[tuple[str, dict[str, Any]]] = []
@@ -110,7 +127,7 @@ def render_summary(
         for item in _items(report):
             findings += 1
             sev = item.get("severity")
-            if sev in per_severity:
+            if isinstance(sev, str) and sev in per_severity:
                 per_severity[sev] += 1
             if item.get("escalated"):
                 escalated_rows.append((review, item))
@@ -145,10 +162,10 @@ def render_summary(
         why = item.get("escalated")
         why_text = "; ".join(str(x) for x in why) if isinstance(why, list) else str(why)
         line = (
-            f"| {_plain(review, 64)} | {_plain(item.get('finding_id'), 64)} "
-            f"| {_plain(item.get('severity'), 16)} "
-            f"| {_plain(item.get('file_line'), 120)} | {_plain(item.get('claim'), MAX_CLAIM)} "
-            f"| {_plain(why_text, 120)} |"
+            f"| {_plain(review, 64, secrets)} | {_plain(item.get('finding_id'), 64, secrets)} "
+            f"| {_plain(item.get('severity'), 16, secrets)} "
+            f"| {_plain(item.get('file_line'), 120, secrets)} "
+            f"| {_plain(item.get('claim'), MAX_CLAIM, secrets)} | {_plain(why_text, 120, secrets)} |"
         )
         if len("\n".join(head + body_rows + [line] + tail)) + 200 > max_body:
             break
@@ -156,7 +173,7 @@ def render_summary(
         listed += 1
     if listed < len(escalated_rows):
         body_rows += ["", f"{len(escalated_rows) - listed} more escalated findings are not shown here."]
-    return SecretFilter().text("\n".join(head + body_rows + tail) + "\n")
+    return secrets.text("\n".join(head + body_rows + tail) + "\n")
 
 
 Transport = Callable[[str, str, Mapping[str, str], bytes | None], tuple[int, bytes]]
@@ -204,8 +221,8 @@ class GitHub:
         status, raw = self._send(method, f"{self.base}{path}", headers, data)
         if status in (401, 403, 404):
             raise NoPermission(f"GitHub refused {method} {path} with HTTP {status}")
-        if status >= 400:
-            raise CommentError(f"GitHub answered {method} {path} with HTTP {status}")
+        if not 200 <= status < 300:
+            raise CommentError(f"GitHub answered {method} {path} with HTTP {status}; nothing was changed")
         return json.loads(raw.decode("utf-8")) if raw else None
 
     def comments(self, pr: int) -> list[dict[str, Any]]:
@@ -242,7 +259,9 @@ def post_summary(github: GitHub, pr: int, body: str, *, key: str, author: str) -
     own = find_own(github.comments(pr), key, author)
     if own is None:
         made = github.create(pr, body)
-        return "created", (made or {}).get("id")
+        if not isinstance(made, dict) or not isinstance(made.get("id"), int):
+            raise CommentError("GitHub did not confirm the new comment; check the pull request")
+        return "created", made["id"]
     if own.get("body") == body:
         return "unchanged", own.get("id")
     github.update(int(own["id"]), body)
