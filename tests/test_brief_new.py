@@ -327,3 +327,25 @@ def test_a_queue_whose_answers_could_not_be_attached_is_refused(
     assert "use another --queue" in capsys.readouterr().err
     assert new(shop, "src/cart.py", "--queue", "../queue") == 2
     assert not (shop / "secrets").exists() and not (shop.parent / "queue").exists()
+
+
+@pytest.mark.parametrize(("pattern", "message"), [
+    ("^data/private/", "not allowed by extra_deny_attach: 'data/private/a.txt'"),
+    ("^reviews/", "use another --queue"),
+])
+def test_the_extra_deny_patterns_of_the_queue_configuration_apply(
+    shop: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], pattern: str, message: str,
+) -> None:
+    private = shop / "data" / "private"
+    private.mkdir(parents=True)
+    (private / "a.txt").write_text("private\n", encoding="utf-8")
+    queue = shop / "reviews" / "queue"
+    queue.mkdir(parents=True)
+    (queue / "config.json").write_text(json.dumps({"extra_deny_attach": [pattern]}), encoding="utf-8")
+    git(shop, "add", ".")
+    git(shop, "commit", "-q", "-m", "Add private data")
+    policy = tmp_path / "policy.json"
+
+    assert new(shop, "data/private/a.txt", "--policy", str(policy)) == 2
+    assert message in capsys.readouterr().err
+    assert written(shop) == ["config.json"] and not policy.exists()
