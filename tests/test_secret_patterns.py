@@ -79,6 +79,9 @@ SENDGRID = "S" + "G." + "Ab1" * 8 + "." + "Cd2" * 15
         (f"DB_PASSWORD='{DOTENV_VALUE}'", DOTENV_VALUE, "credential assignment"),
         (f'[db]\npassword = "{DOTENV_VALUE}"\n', DOTENV_VALUE, "credential assignment"),
         (f"GPG_PASSPHRASE={DOTENV_VALUE}", DOTENV_VALUE, "credential assignment"),
+        # Base64 keys can start with "/"; only a path whose parts are all names is allowed.
+        ("AWS_SECRET_ACCESS_KEY=/" + "Ab1+" * 9 + "x", "/" + "Ab1+" * 9 + "x", "credential assignment"),
+        ("password=/Ab1/Cd2/" + "Ef3" * 6, "/Ab1/Cd2/" + "Ef3" * 6, "credential assignment"),
         (f"AWS_ACCESS_KEY_ID={AWS_TEMPORARY}", AWS_TEMPORARY, "AWS access key pattern"),
         (f"SLACK_APP_TOKEN={SLACK_APP}", SLACK_APP, "Slack token pattern"),
         (f"sendgrid.api = {SENDGRID}", SENDGRID, "SendGrid key pattern"),
@@ -133,6 +136,7 @@ def test_name_and_host_stay_readable_when_the_value_is_redacted(line, kept):
         "postgres://app:%s@db/app",
         "postgres://app:%(password)s@db/app",
         "password=/run/secrets/db_password_v2",
+        "password=/run/secrets/DB_PASSWORD_2",
         'SECRET_KEY = "/run/secrets/django_secret_key_v2"',
         '"password": "settings.database_password_value2"',
         "token: 'response.next_page_token_v2'",

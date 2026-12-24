@@ -60,6 +60,7 @@ _CHECKED = re.compile(
 _PLACEHOLDERS = frozenset({"password", "passwd", "pass", "pwd", "secret", "changeme"})
 # A value made only of lowercase words, such as "settings.api_token_value2", is a name in code.
 _WORD_PATH = re.compile(r"[a-z]+[0-9]*(?:[._-][a-z]+[0-9]*)+")
+_PATH = re.compile(r"(?:/(?:[a-z0-9._-]+|[A-Z0-9_]+))+")
 _RULES = {
     "private_key": "private key block",
     "github": "GitHub token pattern",
@@ -104,8 +105,9 @@ def _checked_value(match: re.Match[str]) -> str | None:
     value = match.group("bare_value")
     if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
         return None
-    # A path such as /run/secrets/db_password is where a secret is kept, not the secret.
-    if value.startswith("/") or _WORD_PATH.fullmatch(value):
+    # A path such as /run/secrets/db_password is where a secret is kept, not the secret. Base64
+    # keys also contain "/", so a path counts only when every part is written like a name.
+    if _PATH.fullmatch(value) or _WORD_PATH.fullmatch(value):
         return None
     return "bare_value"
 
