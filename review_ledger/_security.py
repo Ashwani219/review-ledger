@@ -60,7 +60,9 @@ _CHECKED = re.compile(
 _PLACEHOLDERS = frozenset({"password", "passwd", "pass", "pwd", "secret", "changeme"})
 # A value made only of lowercase words, such as "settings.api_token_value2", is a name in code.
 _WORD_PATH = re.compile(r"[a-z]+[0-9]*(?:[._-][a-z]+[0-9]*)+")
-_PATH = re.compile(r"(?:/(?:[a-z0-9._-]+|[A-Z0-9_]+))+")
+# One part of a path written like a name. The parts are checked one by one: a single expression
+# for the whole path backtracks exponentially on parts that fit both cases, such as "/0/0/0".
+_PATH_PART = re.compile(r"[a-z0-9._-]+|[A-Z0-9_]+")
 _RULES = {
     "private_key": "private key block",
     "github": "GitHub token pattern",
@@ -85,6 +87,13 @@ _RULES = {
 }
 
 
+def _is_path(value: str) -> bool:
+    """Whether ``value`` is a path such as /run/secrets/db_password, every part written like a name."""
+    return value.startswith("/") and all(
+        _PATH_PART.fullmatch(part) for part in value[1:].split("/")
+    )
+
+
 def _checked_value(match: re.Match[str]) -> str | None:
     """Return the group of a ``_CHECKED`` match to redact, or None when the match is no secret."""
     if match.group("url_value") is not None:
@@ -107,7 +116,7 @@ def _checked_value(match: re.Match[str]) -> str | None:
         return None
     # A path such as /run/secrets/db_password is where a secret is kept, not the secret. Base64
     # keys also contain "/", so a path counts only when every part is written like a name.
-    if _PATH.fullmatch(value) or _WORD_PATH.fullmatch(value):
+    if _is_path(value) or _WORD_PATH.fullmatch(value):
         return None
     return "bare_value"
 

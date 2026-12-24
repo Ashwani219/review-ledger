@@ -6,8 +6,10 @@ passes the filter (see ``test_tracked_files_raise_nothing``).
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -157,6 +159,23 @@ def test_look_alikes_are_left_alone(line):
     secrets = SecretFilter({})
     secrets.check(line)
     assert secrets.text(line) == line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "password=/" + "0/" * 20000 + "!",
+        "password=/" + "0/" * 20000 + "Ab1+",
+        "password=/" + "a_" * 50000 + "A",
+    ],
+)
+def test_long_path_like_values_are_checked_in_linear_time(line):
+    started = time.monotonic()
+    secrets = SecretFilter({})
+    with contextlib.suppress(BriefError):
+        secrets.check(line)
+    secrets.text(line)
+    assert time.monotonic() - started < 5
 
 
 def test_a_real_token_after_a_name_that_does_not_count_is_still_caught():
