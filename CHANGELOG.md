@@ -6,12 +6,17 @@
 
 Many more kinds of keys and passwords are found before anything is sent to a provider, and a workflow can post its triage summary on the pull request. Two things to know before you upgrade:
 
-- **A brief that was sent before can now be refused**, with exit code `2`, because an attachment holds something that looks like a credential. Placeholders count too: `auth_token = "this-is-a-placeholder-value"` and `Authorization: Bearer YOUR_ACCESS_TOKEN_HERE` are refused now. Shorten the placeholder or leave the file out. `triage check` and `triage scan` use the same check and can refuse a record that quotes such a line.
+- **A brief that was sent before can now be refused**, with exit code `2`, because an attachment holds something that looks like a credential. Harmless lines can be hit too:
+  - database URLs with a test password, such as `postgres://myuser:mypassword@localhost/db`. Here the length does not matter. Write `password`, `<password>` or `${PASSWORD}` in its place;
+  - placeholders and test values, such as `auth_token = "this-is-a-placeholder-value"`, `Authorization: Bearer YOUR_ACCESS_TOKEN_HERE` or a UUID after `token:`. Use a value of fewer than 16 characters;
+  - sometimes ordinary code, when a long name with a digit follows a word like `token`, such as `token = self.oauth2Client.accessToken`. There is no switch for a single line, so leave the file out.
+
+  `triage check`, `triage scan` and `triage triage` use the same check and end with exit code `1` for a record that quotes such a line, also for one that passed before.
 - Before you add `extra_deny_attach` to `config.json`, update everyone who runs that queue: 0.3.0 and older stop at the unknown key.
 
 Record formats stay the same.
 
-- Security: the credential check before sending also finds OpenAI, Anthropic, Slack, Stripe, GitLab, Hugging Face, PyPI and npm tokens, temporary AWS access keys, Google OAuth client secrets, JSON Web Tokens, `Authorization` headers, unquoted `API_KEY=...` and `api_key: ...` lines with a long mixed value, and passwords in connection URLs. Saved output shows `[REDACTED]` in their place ([#42](https://github.com/javadzareei/review-ledger/issues/42)).
+- Security: the credential check before sending also finds OpenAI, Anthropic, Slack, Stripe, SendGrid, GitLab, Hugging Face, PyPI and npm tokens, temporary AWS access keys, Google OAuth client secrets, JSON Web Tokens, `Authorization` headers, values of 20 or more characters with letters and digits after names such as `api_key`, `token`, `secret` and `password`, quoted or not, and passwords in connection URLs. Saved output shows `[REDACTED]` in their place ([#42](https://github.com/javadzareei/review-ledger/issues/42)).
 - `review-ledger triage comment` posts the summary of one or more triage reports as one comment on the pull request and edits that comment on later runs. It needs only a `GITHUB_TOKEN` with `pull-requests: write`, sends no record, brief or attached file, and exits `3` when the token may not comment, as on a pull request from a fork. [examples/workflows/review-comment.yml](https://github.com/javadzareei/review-ledger/blob/main/examples/workflows/review-comment.yml) shows it in a workflow ([#23](https://github.com/javadzareei/review-ledger/issues/23)).
 - `config.json` accepts `extra_deny_attach`, a list of patterns for more attachment paths that must never be sent. They only add to the built-in list ([#6](https://github.com/javadzareei/review-ledger/issues/6), by [@mdabydeen](https://github.com/mdabydeen)).
 - The README shows a recording of the quick start.

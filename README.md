@@ -328,7 +328,7 @@ never records, briefs or attached files. Model text is redacted, cut to one line
 in a code span, so it cannot add mentions, issue links, HTML, links, emoji or images. Long runs list the first 50 escalated findings and say how
 many more there are. `--dry-run` prints the comment and sends nothing. On a pull request from a fork
 the token is read-only: the command posts nothing and exits `3`.
-[examples/workflows/review-comment.yml](examples/workflows/review-comment.yml) runs it for pull
+[examples/workflows/review-comment.yml](https://github.com/javadzareei/review-ledger/blob/main/examples/workflows/review-comment.yml) runs it for pull
 requests from branches of the same repository only.
 
 ## CLI reference
