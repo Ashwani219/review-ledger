@@ -167,6 +167,10 @@ def test_look_alikes_are_left_alone(line):
         "password=/" + "0/" * 20000 + "!",
         "password=/" + "0/" * 20000 + "Ab1+",
         "password=/" + "a_" * 50000 + "A",
+        # Every name starts inside the value of the one before it.
+        "password=" * 30000 + "!",
+        "token=" * 40000 + "!",
+        "xpassword=" * 30000 + "!",
     ],
 )
 def test_long_path_like_values_are_checked_in_linear_time(line):
@@ -176,6 +180,15 @@ def test_long_path_like_values_are_checked_in_linear_time(line):
         secrets.check(line)
     secrets.text(line)
     assert time.monotonic() - started < 5
+
+
+def test_a_name_inside_a_value_that_does_not_count_is_still_checked():
+    # The first value is a name path and does not count; the second name lies inside it.
+    line = "token=settings.a_b_capi_key :" + DOTENV_VALUE
+    secrets = SecretFilter({})
+    with pytest.raises(BriefError, match=re.escape("(credential assignment)")):
+        secrets.check(line)
+    assert secrets.text(line) == "token=settings.a_b_capi_key :" + MARK
 
 
 def test_a_real_token_after_a_name_that_does_not_count_is_still_caught():

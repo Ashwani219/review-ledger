@@ -48,14 +48,20 @@ _SECRET = re.compile(
 # ``NAME=value`` (.env, .npmrc, .pypirc), ``name: value`` (YAML) and ``"name": "value"`` (JSON,
 # TOML, settings files) under a credential-like name, quoted or not, and passwords in connection
 # URLs. These shapes also occur in ordinary code, so a match counts only after
-# ``_checked_value`` has looked at the value; only the value is redacted.
-_CHECKED = re.compile(
-    r"(?P<bare_assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
+# ``_bare_value_counts`` or ``_url_password_counts`` has looked at the value; only the value is
+# redacted.
+_BARE_NAME = re.compile(
+    r"(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
     r"|secret[_-]?access[_-]?key|secret[_-]?key|auth[_-]?token|private[_-]?key"
     r"|password|passwd|passphrase|secret|token)[\"']?\s*[:=][ \t]*[\"']?)"
-    r"(?P<bare_value>[A-Za-z0-9_+./=-]{20,})(?![^\s\"'#,;&)\]}>]))"
-    r"|(?P<url_password>(?i:(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://)(?P<url_user>[^\s:/@\"'<>\[\]]*):"
-    r"(?P<url_value>[^\s:/@\"'<>]+)@)"
+)
+# The value after a name is the whole run of key characters, never a part of it. The run is found
+# once and reused for every name inside it, so "password=password=..." stays linear.
+_VALUE_RUN = re.compile(r"[A-Za-z0-9_+./=-]*")
+_VALUE_END = frozenset("\"'#,;&)]}>")
+_URL_PASSWORD = re.compile(
+    r"(?i:(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://)(?P<url_user>[^\s:/@\"'<>\[\]]*):"
+    r"(?P<url_value>[^\s:/@\"'<>]+)@"
 )
 _PLACEHOLDERS = frozenset({"password", "passwd", "pass", "pwd", "secret", "changeme"})
 # A value made only of lowercase words, such as "settings.api_token_value2", is a name in code.
@@ -94,42 +100,66 @@ def _is_path(value: str) -> bool:
     )
 
 
-def _checked_value(match: re.Match[str]) -> str | None:
-    """Return the group of a ``_CHECKED`` match to redact, or None when the match is no secret."""
-    if match.group("url_value") is not None:
-        value = match.group("url_value")
-        # Placeholders such as ${PASSWORD}, <password>, {password}, %s, ***, ..., the word
-        # "password" itself and a password equal to the user name (guest:guest) stay, so
-        # documentation and examples can still be reviewed.
-        if (
-            value[0] in "$<{*"
-            or value[0] == "%" and not re.match(r"%[0-9A-Fa-f]{2}", value)
-            or not any(c.isalnum() for c in value)
-            or set(value.lower()) <= {"x"}
-            or value.lower() in _PLACEHOLDERS
-            or value == match.group("url_user")
-        ):
-            return None
-        return "url_value"
-    value = match.group("bare_value")
-    if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
-        return None
+def _url_password_counts(match: re.Match[str]) -> bool:
+    """Whether the password of a ``_URL_PASSWORD`` match is a secret, not a placeholder."""
+    value = match.group("url_value")
+    # Placeholders such as ${PASSWORD}, <password>, {password}, %s, ***, ..., the word
+    # "password" itself and a password equal to the user name (guest:guest) stay, so
+    # documentation and examples can still be reviewed.
+    return not (
+        value[0] in "$<{*"
+        or value[0] == "%" and not re.match(r"%[0-9A-Fa-f]{2}", value)
+        or not any(c.isalnum() for c in value)
+        or set(value.lower()) <= {"x"}
+        or value.lower() in _PLACEHOLDERS
+        or value == match.group("url_user")
+    )
+
+
+def _bare_value_counts(value: str) -> bool:
+    """Whether a value after a credential name is long and opaque enough to be a secret."""
+    if len(value) < 20 or not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+        return False
     # A path such as /run/secrets/db_password is where a secret is kept, not the secret. Base64
     # keys also contain "/", so a path counts only when every part is written like a name.
-    if _is_path(value) or _WORD_PATH.fullmatch(value):
-        return None
-    return "bare_value"
+    return not (_is_path(value) or _WORD_PATH.fullmatch(value))
 
 
-def _redact_checked(match: re.Match[str]) -> str:
-    """Replace only the value of a ``_CHECKED`` match that counts, keeping the name or URL around it."""
-    group = _checked_value(match)
-    if group is None:
-        return match.group(0)
-    start, end = match.span(group)
-    offset = match.start()
-    whole = match.group(0)
-    return whole[: start - offset] + _MARKER + whole[end - offset:]
+def _checked_spans(text: str) -> list[tuple[int, int, str]]:
+    """Find the values to refuse and redact as ``(start, end, rule)``, in order and not overlapping."""
+    found: list[tuple[int, int, str]] = []
+    run_start = run_end = -1
+    for name in _BARE_NAME.finditer(text):
+        start = name.end()
+        if not run_start <= start <= run_end:
+            run_start, run_end = start, _VALUE_RUN.match(text, start).end()
+        end = run_end
+        follower = text[end] if end < len(text) else " "
+        if (follower.isspace() or follower in _VALUE_END) and _bare_value_counts(text[start:end]):
+            found.append((start, end, _RULES["bare_assignment"]))
+    for url in _URL_PASSWORD.finditer(text):
+        if _url_password_counts(url):
+            found.append((*url.span("url_value"), _RULES["url_password"]))
+    found.sort()
+    spans: list[tuple[int, int, str]] = []
+    for span in found:
+        if not spans or span[0] >= spans[-1][1]:
+            spans.append(span)
+    return spans
+
+
+def _redact_checked(text: str) -> str:
+    """Replace only the values that ``_checked_spans`` finds, keeping the names and URLs around them."""
+    out: list[str] = []
+    last = 0
+    for start, end, _rule in _checked_spans(text):
+        out.append(text[last:start])
+        out.append(_MARKER)
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
 _MARKER = "[REDACTED]"
 MIN_KEY_CHARS = 16
 
@@ -293,15 +323,13 @@ class SecretFilter:
     def check(self, text: str, *, source: str = "") -> None:
         """Identify the rejected input and rule without echoing the credential."""
         match = _SECRET.search(text)
-        checked = next(
-            (m for m in _CHECKED.finditer(text) if _checked_value(m) is not None), None
-        )
+        checked = _checked_spans(text)
         if match and match.lastgroup:
             rule = _RULES[match.lastgroup]
         elif any(key.search(text) for key in self._keys):
             rule = "configured API key"
-        elif checked is not None and checked.lastgroup:
-            rule = _RULES[checked.lastgroup]
+        elif checked:
+            rule = checked[0][2]
         else:
             return
         location = f" in {self.text(source)!r}" if source else ""
@@ -311,7 +339,7 @@ class SecretFilter:
         """Redact known keys and recognizable credential patterns."""
         for key in self._keys:
             value = key.sub(_MARKER, value)
-        return _CHECKED.sub(_redact_checked, _SECRET.sub(_MARKER, value))
+        return _redact_checked(_SECRET.sub(_MARKER, value))
 
     def clean(self, value: Any) -> Any:
         """Recursively sanitize provider data before serialization."""
