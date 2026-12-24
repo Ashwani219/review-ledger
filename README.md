@@ -315,7 +315,7 @@ review-ledger triage triage REV.findings.md CHK.checks.md --json triage.json --m
 review-ledger triage comment triage.json --pr 42 --ledger-url https://github.com/OWNER/REPO/tree/main/reviews
 ```
 
-`triage comment` reads one or more reports written by `triage triage --json` and posts one comment on
+New in 0.4.0. `triage comment` reads one or more reports written by `triage triage --json` and posts one comment on
 the pull request: counts per severity, how many findings were accepted and escalated, the escalated
 findings in a short table, and the ledger link. The comment starts with a hidden line
 `<!-- review-ledger:summary key=default -->`. The next run looks for a comment with that line written
@@ -328,7 +328,7 @@ never records, briefs or attached files. Model text is redacted, cut to one line
 in a code span, so it cannot add mentions, issue links, HTML, links, emoji or images. Long runs list the first 50 escalated findings and say how
 many more there are. `--dry-run` prints the comment and sends nothing. On a pull request from a fork
 the token is read-only: the command posts nothing and exits `3`.
-[examples/workflows/review-comment.yml](examples/workflows/review-comment.yml) runs it for pull
+[examples/workflows/review-comment.yml](https://github.com/javadzareei/review-ledger/blob/main/examples/workflows/review-comment.yml) runs it for pull
 requests from branches of the same repository only.
 
 ## CLI reference

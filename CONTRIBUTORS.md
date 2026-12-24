@@ -42,6 +42,7 @@ Maintainer: [@javadzareei](https://github.com/javadzareei)
   - [#70](https://github.com/javadzareei/review-ledger/pull/70) fix(triage): refuse outputs that overwrite inputs
 - [@mdabydeen](https://github.com/mdabydeen)
   - [#55](https://github.com/javadzareei/review-ledger/pull/55) Ignore local env and editor files
+  - [#92](https://github.com/javadzareei/review-ledger/pull/92) Add extra\_deny\_attach patterns to the queue config
 
 ## Issues and reviews
 

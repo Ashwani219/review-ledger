@@ -5,7 +5,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for longer-term milestones.
 <!-- status:start -->
 ## Current status
 
-Last reviewed: 2026-12-23. This section lists the open issues and pull requests on that date, so you can see what is known, what is being worked on and where help is welcome. The issue tracker is always more current: [open issues](https://github.com/javadzareei/review-ledger/issues), [good first issues](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22), [help wanted](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22).
+Last reviewed: 2026-12-24. This section lists the open issues and pull requests on that date, so you can see what is known, what is being worked on and where help is welcome. The issue tracker is always more current: [open issues](https://github.com/javadzareei/review-ledger/issues), [good first issues](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22), [help wanted](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22).
 
 ### In progress
 
@@ -20,17 +20,10 @@ Confirmed bugs. A fix is welcome for any of them; comment on the issue first so 
 
 - [#33](https://github.com/javadzareei/review-ledger/issues/33) Spot-check is predictable from the findings file, and a later fence hides an earlier one (help wanted) - pull request #35 open
 
-### Security hardening
-
-Non-sensitive hardening. To report a vulnerability, use private reporting as described in SECURITY.md, never a public issue.
-
-- [#42](https://github.com/javadzareei/review-ledger/issues/42) Secret filter recognises only a few credential formats (help wanted)
-
 ### Good first issues
 
 Small, self-contained tasks with acceptance criteria, suitable for a first contribution.
 
-- [#6](https://github.com/javadzareei/review-ledger/issues/6) Configurable extra deny patterns for attachments
 - [#40](https://github.com/javadzareei/review-ledger/issues/40) Move CI off GitHub Actions that target the deprecated Node.js 20 (help wanted)
 
 ### Help wanted
@@ -39,7 +32,6 @@ Larger tasks where outside help is especially welcome.
 
 - [#2](https://github.com/javadzareei/review-ledger/issues/2) OpenAI-compatible provider adapter
 - [#3](https://github.com/javadzareei/review-ledger/issues/3) Anthropic Messages provider adapter
-- [#23](https://github.com/javadzareei/review-ledger/issues/23) Pull request commenter
 - [#24](https://github.com/javadzareei/review-ledger/issues/24) Blind cross-verification between models
 - [#61](https://github.com/javadzareei/review-ledger/issues/61) Add OpenAI-compatible and Anthropic providers
 
