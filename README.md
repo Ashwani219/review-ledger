@@ -386,9 +386,12 @@ Grok (xAI) example ([`examples/config.grok.json`](https://github.com/javadzareei
 | `model` | string | *(none)* | Brief `model:` > `--model` > `config.json` > `REVIEW_LEDGER_MODEL` > `GEMINI_MODEL` / `XAI_MODEL` |
 | `fallback` | list of strings | `[]` | Brief `fallback:` > `config.json` |
 | `attach_max_chars` | positive integer | `400000` | Brief `attach_max_chars:` > `config.json` > `400000` |
+| `extra_deny_attach` | list of regex strings | `[]` | `config.json` only; added to the built-in deny list |
 | `system` | string | built-in neutral reviewer prompt | Brief `system:` > `config.json` > built-in default |
 | `max_tokens_per_run` | positive integer | *(no limit)* | `--max-tokens-per-run` > `config.json` |
 | `max_cost_usd` | positive number | *(no limit)* | `--max-cost-usd` > `config.json` |
+
+`extra_deny_attach` refuses more `attach:` paths, for example `["\\.csv$", "(^|/)customers/"]`. Each pattern is a Python regular expression, searched case-insensitively anywhere in the repo-relative path, so use `^`, `$` or `(^|/)` to anchor it. The built-in deny list (`.env`, `secrets/`, `*.key`, `*.pem`, `.git`) and the `--policy` approval always apply as well. A denied path or an invalid pattern exits `2`.
 
 > Note: `<queue>/config.json` is strictly validated (unknown keys or wrong types exit `2`). Triage escalation settings (`--escalate-severities` and `--sample-size`) are CLI flags on `triage triage` and `triage scan`, not `<queue>/config.json` keys.
 

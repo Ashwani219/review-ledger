@@ -29,7 +29,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -80,7 +80,8 @@ KNOWN_KEYS: frozenset[str] = (
     | frozenset({"id", "provider", "model", "thinking", "temperature", "system", "mode", "note"})
 )
 CONFIG_KEYS: frozenset[str] = frozenset({
-    "provider", "model", "fallback", "attach_max_chars", "system", "max_tokens_per_run", "max_cost_usd",
+    "provider", "model", "fallback", "attach_max_chars", "extra_deny_attach", "system",
+    "max_tokens_per_run", "max_cost_usd",
 })
 # The commit field of the example briefs while nobody has filled it in.
 UNFILLED_COMMIT = re.compile(r'"commit"\s*:\s*"<git-sha>"')
@@ -679,8 +680,12 @@ def attachments(
     root: Path, paths: list[str], max_chars: int, *,
     revision: str | None = None, deadline: float | None = None,
     approved: frozenset[str] | None = None, secrets: SecretFilter | None = None,
+    extra_deny: Sequence[re.Pattern[str]] = (),
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Read repository files to attach, adding line numbers and SHA-256 provenance records."""
+    """Read repository files to attach, adding line numbers and SHA-256 provenance records.
+
+    ``extra_deny`` patterns refuse paths in addition to the built-in ``DENY_ATTACH`` list.
+    """
     resolved_root = root.resolve()
     blocks: list[str] = []
     records: list[dict[str, Any]] = []
@@ -689,6 +694,8 @@ def attachments(
         _check_deadline(deadline)
         if Path(rel).is_absolute() or ".." in Path(rel).parts or DENY_ATTACH.search(rel):
             raise BriefError(f"attach path not allowed: {rel!r}")
+        if any(pattern.search(rel) for pattern in extra_deny):
+            raise BriefError(f"attach path not allowed by extra_deny_attach: {rel!r}")
         if approved is not None and rel not in approved:
             raise BriefError(
                 f"attachment is not approved: {rel!r}; list it under \"attachments\" in a JSON file "
@@ -805,7 +812,21 @@ def _parse_config(path: Path, raw: bytes) -> dict[str, Any]:
         if key in doc:
             _check_limit(doc[key], f"config {path}: {key!r}", whole=whole)
             validated[key] = doc[key]
+    if "extra_deny_attach" in doc:
+        val = doc["extra_deny_attach"]
+        if not isinstance(val, list) or not all(isinstance(x, str) and x.strip() for x in val):
+            raise BriefError(f"config {path}: 'extra_deny_attach' must be a list of non-empty regex strings")
+        validated["extra_deny_attach"] = [_compile_deny_pattern(x, path) for x in val]
     return validated
+
+
+def _compile_deny_pattern(pattern: str, path: Path) -> re.Pattern[str]:
+    try:
+        return re.compile(pattern, re.IGNORECASE)
+    except (re.error, OverflowError, RecursionError) as exc:
+        raise BriefError(
+            f"config {path}: 'extra_deny_attach' must be valid regex patterns, got {pattern!r}: {exc}"
+        ) from None
 
 
 def resolve_model(
@@ -1124,6 +1145,7 @@ def run_answer(
     attached, records = attachments(
         root, meta.get("attach", []), max_chars, deadline=deadline, revision=revision,
         approved=approved_attachments, secrets=secrets,
+        extra_deny=(config or {}).get("extra_deny_attach", ()),
     )
     brief_digest = brief_sha256 if brief_sha256 is not None else sha256_bytes(brief.read_bytes())
     contents_fingerprint = _fingerprint(brief_digest, records, settings_digest)
@@ -1491,7 +1513,10 @@ def _baseline_fingerprint(
         name = meta.get("provider")
         active = get_provider(name) if name and name.strip().lower() != default.name else default
         _, maximum, _, settings = _model_settings(meta, active, cli_model, config, environ)
-        _, records = attachments(root, meta.get("attach", []), maximum, revision=revision, deadline=deadline)
+        _, records = attachments(
+            root, meta.get("attach", []), maximum, revision=revision, deadline=deadline,
+            extra_deny=config.get("extra_deny_attach", ()),
+        )
     except (BriefError, UnicodeDecodeError):
         return None
     return _fingerprint(sha256_bytes(raw), records, settings)

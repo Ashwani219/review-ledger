@@ -262,12 +262,15 @@ def _plan(
 
     paths = tuple(dict.fromkeys(Path(name).as_posix() for name in files))
     answers = (queue / "answers").relative_to(root).as_posix()
-    if DENY_ATTACH.search(f"{answers}/REV-001.md"):
+    extra_deny = config.get("extra_deny_attach", ())
+    if any(pattern.search(f"{answers}/REV-001.md") for pattern in (DENY_ATTACH, *extra_deny)):
         raise BriefError(f"the second brief could not attach an answer from {answers}; use another --queue")
     for path in (*paths, answers):
         _check_name(path)
     max_chars = config.get("attach_max_chars", 400_000)
-    _, records = attachments(root, list(paths), max_chars, approved=frozenset(paths), secrets=secrets)
+    _, records = attachments(
+        root, list(paths), max_chars, approved=frozenset(paths), secrets=secrets, extra_deny=extra_deny,
+    )
 
     try:
         commit = _verify_git_ref(root, "HEAD")

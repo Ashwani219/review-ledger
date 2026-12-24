@@ -32,7 +32,7 @@ Briefs live at `<queue>/briefs/<ID>.md` (default queue `reviews/queue`; any `REA
 - **Integer keys**: `max_output_tokens` (default `32768`), `attach_max_chars` (default `400000`).
 - **List keys**: `attach` (repo-relative file paths, or extra model IDs when `mode: probe`), `fallback` (`key:` followed by `  - item` lines, or `key: []`).
 
-Optional queue defaults can be placed in `<queue>/config.json` (or passed with `--config`). Supported keys: `provider` (non-empty string), `model` (valid model ID string), `fallback` (list of valid model ID strings), `attach_max_chars` (positive integer), and `system` (non-empty string). Unknown keys or wrong types raise `BriefError` (exit code `2`).
+Optional queue defaults can be placed in `<queue>/config.json` (or passed with `--config`). Supported keys: `provider` (non-empty string), `model` (valid model ID string), `fallback` (list of valid model ID strings), `attach_max_chars` (positive integer), `extra_deny_attach` (list of non-empty regex strings), and `system` (non-empty string). Unknown keys, wrong types or invalid regex patterns raise `BriefError` (exit code `2`).
 
 The parser supports:
 - Column-0 `---` opening and closing front matter delimiters (so indented `  ---` lines inside block scalars do not truncate front matter).
@@ -44,7 +44,7 @@ The parser supports:
 
 Files listed under `attach:` are validated before reading:
 - Requires explicit approval in an external JSON policy (`--policy`, located outside the reviewed tree); without a policy, zero attachments are approved.
-- Rejects absolute paths, `..` traversal components, symbolic links at any path segment, non-UTF-8 files, and paths matching the case-insensitive deny list (`.env`, `secrets/`, `*.key`, `*.pem`, and `.git` directories or worktree/submodule pointer files).
+- Rejects absolute paths, `..` traversal components, symbolic links at any path segment, non-UTF-8 files, and paths matching the case-insensitive deny list (`.env`, `secrets/`, `*.key`, `*.pem`, and `.git` directories or worktree/submodule pointer files). `extra_deny_attach` patterns in the queue config are checked in addition to this list and cannot weaken it.
 - Scans prompts and attachments for configured provider keys (values of 16 characters or more) and recognizable credential patterns before sending, and redacts matches in saved responses, diagnostics, failure records and triage reports (`review_ledger/_security.py`). Attachments and briefs are read with `read_no_follow()`, which opens each folder relative to the one before it with `O_NOFOLLOW`. Each attached file is framed by `=== FILE path [tag] ...` and `=== END FILE path [tag] ===` lines with a fresh random tag that does not occur in the file, and a note at the top of the attachments tells the model that only lines with the matching tag start or end a file. Text printed to the terminal goes through `terminal_text()`, which shows control characters as escapes. Pattern checks do not detect arbitrary confidential prose, so inspect approved files and outputs before sending or publishing.
 - Pre-checks file byte size (`st_size`) against the remaining `attach_max_chars * 4` budget before reading bytes, and enforces `attach_max_chars` across the combined attached text.
 - Prepends 1-based line numbers to every line and records `path`, `sha256`, and `bytes` in the rendered answer's front matter header.
