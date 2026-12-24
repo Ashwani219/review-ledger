@@ -13,6 +13,9 @@ from typing import Any
 
 from review_ledger.providers import PROVIDERS, BriefError
 
+# A run of key characters with at least one digit and one letter, so that a long word or a
+# kebab-case name such as "sk-loading-spinner-container" is not taken for a key.
+_MIXED = r"(?=[A-Za-z_-]*[0-9])(?=[0-9_-]*[A-Za-z])"
 _SECRET = re.compile(
     r"(?P<private_key>(?s:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?"
     r"(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)))"
@@ -20,19 +23,160 @@ _SECRET = re.compile(
     # end can be a plain word boundary.
     r"|(?<![A-Za-z0-9])(?:(?P<github>gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
     r"|(?P<google>AIza[A-Za-z0-9_-]{35})|(?P<xai>xai-[A-Za-z0-9_-]{24,})"
-    r"|(?P<aws>AKIA[A-Z0-9]{16}))(?:(?!\w)|(?<=-))"
+    r"|(?P<aws>(?:AKIA|ASIA)[A-Z0-9]{16})"
+    # Anthropic keys also start with "sk-", so they come before the OpenAI pattern.
+    r"|(?P<anthropic>sk-ant-" + _MIXED + r"[A-Za-z0-9_-]{32,})"
+    r"|(?P<openai>sk-(?:proj-|svcacct-|admin-)?" + _MIXED + r"[A-Za-z0-9_-]{32,})"
+    r"|(?P<slack>xox[abeoprs]-[0-9]{6,}-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Z0-9]{6,}-[0-9]{6,}-[A-Za-z0-9]{20,}"
+    r"|https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{20,})"
+    r"|(?P<stripe>(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{24,})"
+    r"|(?P<sendgrid>SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,})"
+    r"|(?P<gitlab>gl(?:pat|dt|rt|ptt|soat)-[A-Za-z0-9_-]{20,})"
+    r"|(?P<huggingface>hf_(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{30,})"
+    r"|(?P<pypi>pypi-AgE[A-Za-z0-9_-]{50,})"
+    r"|(?P<npm>npm_[A-Za-z0-9]{36,})"
+    r"|(?P<google_oauth>GOCSPX-[A-Za-z0-9_-]{24,})"
+    r"|(?P<jwt>eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}))"
+    r"(?:(?!\w)|(?<=-))"
     # The name may be part of a longer one (GEMINI_API_KEY, geminiApiKey) or a quoted key.
-    r"|(?P<assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token)[\"']?\s*[:=]\s*"
+    r"|(?P<assignment>(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
+    r"|secret[_-]?access[_-]?key|auth[_-]?token)[\"']?\s*[:=]\s*"
     r"[\"'][A-Za-z0-9_+./=-]{20,}[\"']))"
+    r"|(?P<authorization>(?i:authorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+)"
+    r"[A-Za-z0-9._~+/-]{16,}=*)"
 )
+# ``NAME=value`` (.env, .npmrc, .pypirc), ``name: value`` (YAML) and ``"name": "value"`` (JSON,
+# TOML, settings files) under a credential-like name, quoted or not, and passwords in connection
+# URLs. These shapes also occur in ordinary code, so a match counts only after
+# ``_bare_value_counts`` or ``_url_password_counts`` has looked at the value; only the value is
+# redacted.
+_BARE_NAME = re.compile(
+    r"(?im:(?:api[_-]?key|client[_-]?secret|access[_-]?token"
+    r"|secret[_-]?access[_-]?key|secret[_-]?key|auth[_-]?token|private[_-]?key"
+    r"|password|passwd|passphrase|secret|token)[\"']?\s*[:=][ \t]*[\"']?)"
+)
+# The value after a name is the whole run of key characters, never a part of it. The run is found
+# once and reused for every name inside it, so "password=password=..." stays linear.
+_VALUE_RUN = re.compile(r"[A-Za-z0-9_+./=-]*")
+_VALUE_END = frozenset("\"'#,;&)]}>")
+_URL_PASSWORD = re.compile(
+    r"(?i:(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://)(?P<url_user>[^\s:/@\"'<>\[\]]*):"
+    r"(?P<url_value>[^\s:/@\"'<>]+)@"
+)
+_PLACEHOLDERS = frozenset({"password", "passwd", "pass", "pwd", "secret", "changeme"})
+# A value made only of lowercase words, such as "settings.api_token_value2", is a name in code.
+_WORD_PATH = re.compile(r"[a-z]+[0-9]*(?:[._-][a-z]+[0-9]*)+")
+# One part of a path written like a name. The parts are checked one by one: a single expression
+# for the whole path backtracks exponentially on parts that fit both cases, such as "/0/0/0".
+_PATH_PART = re.compile(r"[a-z0-9._-]+|[A-Z0-9_]+")
 _RULES = {
     "private_key": "private key block",
     "github": "GitHub token pattern",
     "google": "Google API key pattern",
     "xai": "xAI key pattern",
     "aws": "AWS access key pattern",
+    "anthropic": "Anthropic key pattern",
+    "openai": "OpenAI key pattern",
+    "slack": "Slack token pattern",
+    "stripe": "Stripe key pattern",
+    "sendgrid": "SendGrid key pattern",
+    "gitlab": "GitLab token pattern",
+    "huggingface": "Hugging Face token pattern",
+    "pypi": "PyPI token pattern",
+    "npm": "npm token pattern",
+    "google_oauth": "Google OAuth client secret pattern",
+    "jwt": "JSON Web Token pattern",
     "assignment": "credential assignment",
+    "authorization": "authorization header",
+    "bare_assignment": "credential assignment",
+    "url_password": "password in a URL",
 }
+
+
+def _is_path(value: str) -> bool:
+    """Whether ``value`` is a path such as /run/secrets/db_password, every part written like a name."""
+    return value.startswith("/") and all(
+        _PATH_PART.fullmatch(part) for part in value[1:].split("/")
+    )
+
+
+def _url_password_counts(match: re.Match[str]) -> bool:
+    """Whether the password of a ``_URL_PASSWORD`` match is a secret, not a placeholder."""
+    value = match.group("url_value")
+    # Placeholders such as ${PASSWORD}, <password>, {password}, %s, ***, ..., the word
+    # "password" itself and a password equal to the user name (guest:guest) stay, so
+    # documentation and examples can still be reviewed.
+    return not (
+        value[0] in "$<{*"
+        or value[0] == "%" and not re.match(r"%[0-9A-Fa-f]{2}", value)
+        or not any(c.isalnum() for c in value)
+        or set(value.lower()) <= {"x"}
+        or value.lower() in _PLACEHOLDERS
+        or value == match.group("url_user")
+    )
+
+
+def _bare_value_counts(value: str) -> bool:
+    """Whether a value after a credential name is long and opaque enough to be a secret."""
+    if len(value) < 20 or not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+        return False
+    # A path such as /run/secrets/db_password is where a secret is kept, not the secret. Base64
+    # keys also contain "/", so a path counts only when every part is written like a name.
+    return not (_is_path(value) or _WORD_PATH.fullmatch(value))
+
+
+def _checked_spans(text: str) -> list[tuple[int, int, str]]:
+    """Find the values to refuse and redact as ``(start, end, rule)``, in order and not overlapping."""
+    found: list[tuple[int, int, str]] = []
+    run_start = run_end = -1
+    run_ends_well = counted = False
+    last_digit = last_alpha = -1
+    for name in _BARE_NAME.finditer(text):
+        start = name.end()
+        if not run_start <= start <= run_end:
+            run_start, run_end = start, _VALUE_RUN.match(text, start).end()
+            follower = text[run_end] if run_end < len(text) else " "
+            run_ends_well = follower.isspace() or follower in _VALUE_END
+            # The last digit and the last letter of the run decide for every name inside it, so
+            # the run is read once, not once per name.
+            last_digit = last_alpha = -1
+            for i in range(run_end - 1, start - 1, -1):
+                if last_digit < 0 and text[i].isdigit():
+                    last_digit = i
+                elif last_alpha < 0 and text[i].isalpha():
+                    last_alpha = i
+                if last_digit >= 0 and last_alpha >= 0:
+                    break
+            counted = False
+        # Once a value counts it covers the rest of the run, so later names inside it add nothing.
+        if counted or not run_ends_well or min(last_digit, last_alpha) < start:
+            continue
+        if _bare_value_counts(text[start:run_end]):
+            counted = True
+            found.append((start, run_end, _RULES["bare_assignment"]))
+    for url in _URL_PASSWORD.finditer(text):
+        if _url_password_counts(url):
+            found.append((*url.span("url_value"), _RULES["url_password"]))
+    found.sort()
+    spans: list[tuple[int, int, str]] = []
+    for span in found:
+        if not spans or span[0] >= spans[-1][1]:
+            spans.append(span)
+    return spans
+
+
+def _redact_checked(text: str) -> str:
+    """Replace only the values that ``_checked_spans`` finds, keeping the names and URLs around them."""
+    out: list[str] = []
+    last = 0
+    for start, end, _rule in _checked_spans(text):
+        out.append(text[last:start])
+        out.append(_MARKER)
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
 _MARKER = "[REDACTED]"
 MIN_KEY_CHARS = 16
 
@@ -196,10 +340,13 @@ class SecretFilter:
     def check(self, text: str, *, source: str = "") -> None:
         """Identify the rejected input and rule without echoing the credential."""
         match = _SECRET.search(text)
+        checked = _checked_spans(text)
         if match and match.lastgroup:
             rule = _RULES[match.lastgroup]
         elif any(key.search(text) for key in self._keys):
             rule = "configured API key"
+        elif checked:
+            rule = checked[0][2]
         else:
             return
         location = f" in {self.text(source)!r}" if source else ""
@@ -209,7 +356,7 @@ class SecretFilter:
         """Redact known keys and recognizable credential patterns."""
         for key in self._keys:
             value = key.sub(_MARKER, value)
-        return _SECRET.sub(_MARKER, value)
+        return _redact_checked(_SECRET.sub(_MARKER, value))
 
     def clean(self, value: Any) -> Any:
         """Recursively sanitize provider data before serialization."""
