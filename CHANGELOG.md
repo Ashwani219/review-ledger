@@ -7,7 +7,7 @@
 Many more kinds of keys and passwords are found before anything is sent to a provider, and a workflow can post its triage summary on the pull request. Two things to know before you upgrade:
 
 - **A brief that was sent before can now be refused**, with exit code `2`, because an attachment holds something that looks like a credential. Harmless lines can be hit too:
-  - database URLs with a test password, such as `postgres://myuser:mypassword@localhost/db`. Here the length does not matter. Write `password`, `<password>` or `${PASSWORD}` in its place;
+  - database URLs with a test password, such as a `postgres://` address with the user `myuser` and the password `mypassword`. Here the length does not matter. Write `password`, `<password>` or `${PASSWORD}` in its place;
   - placeholders and test values, such as `auth_token = "this-is-a-placeholder-value"`, `Authorization: Bearer YOUR_ACCESS_TOKEN_HERE` or a UUID after `token:`. Use a value of fewer than 16 characters;
   - sometimes ordinary code, when a long name with a digit follows a word like `token`, such as `token = self.oauth2Client.accessToken`. There is no switch for a single line, so leave the file out.
 
