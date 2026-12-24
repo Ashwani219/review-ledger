@@ -226,7 +226,12 @@ class CliTests(unittest.TestCase):
         """Workflow templates install the approved immutable runner."""
         briefs_wf = (REPO / "examples" / "workflows" / "review-briefs.yml").read_text(encoding="utf-8")
         triage_wf = (REPO / "examples" / "workflows" / "review-triage.yml").read_text(encoding="utf-8")
-        for name, text in (("review-briefs.yml", briefs_wf), ("review-triage.yml", triage_wf)):
+        comment_wf = (REPO / "examples" / "workflows" / "review-comment.yml").read_text(encoding="utf-8")
+        for name, text in (
+            ("review-briefs.yml", briefs_wf),
+            ("review-triage.yml", triage_wf),
+            ("review-comment.yml", comment_wf),
+        ):
             self.assertNotIn("git archive origin/main", text, f"{name} must not install user's origin/main")
             self.assertIn("pip install --no-deps", text, f"{name} should install review-ledger with pip")
             self.assertIn("$RUNNER_COMMIT", text)
@@ -235,7 +240,9 @@ class CliTests(unittest.TestCase):
         """Workflow templates use scoped snapshot commands and valid Bash."""
         wf_dir = REPO / "examples" / "workflows"
         wf_files = sorted(wf_dir.glob("*.yml"))
-        self.assertEqual([p.name for p in wf_files], ["review-briefs.yml", "review-triage.yml"])
+        self.assertEqual(
+            [p.name for p in wf_files], ["review-briefs.yml", "review-comment.yml", "review-triage.yml"]
+        )
 
         loaded: dict[str, dict] = {}
         for wf_path in wf_files:
