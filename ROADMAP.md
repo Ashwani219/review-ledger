@@ -5,7 +5,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for longer-term milestones.
 <!-- status:start -->
 ## Current status
 
-Last reviewed: 2026-12-17. This section lists the open issues and pull requests on that date, so you can see what is known, what is being worked on and where help is welcome. The issue tracker is always more current: [open issues](https://github.com/javadzareei/review-ledger/issues), [good first issues](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22), [help wanted](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22).
+Last reviewed: 2026-12-23. This section lists the open issues and pull requests on that date, so you can see what is known, what is being worked on and where help is welcome. The issue tracker is always more current: [open issues](https://github.com/javadzareei/review-ledger/issues), [good first issues](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22), [help wanted](https://github.com/javadzareei/review-ledger/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22).
 
 ### In progress
 
@@ -13,7 +13,6 @@ Pull requests under review or being revised:
 
 - [#15](https://github.com/javadzareei/review-ledger/pull/15) Implement OpenAI-compatible provider adapter
 - [#35](https://github.com/javadzareei/review-ledger/pull/35) Draw spot-check from an unseen seed and reject extra schema fences
-- [#38](https://github.com/javadzareei/review-ledger/pull/38) Export triage findings as SARIF 2.1.0 with --sarif
 
 ### Known problems
 
@@ -31,30 +30,18 @@ Non-sensitive hardening. To report a vulnerability, use private reporting as des
 
 Small, self-contained tasks with acceptance criteria, suitable for a first contribution.
 
-- [#2](https://github.com/javadzareei/review-ledger/issues/2) OpenAI-compatible provider adapter (help wanted)
-- [#3](https://github.com/javadzareei/review-ledger/issues/3) Anthropic Messages provider adapter (help wanted)
-- [#4](https://github.com/javadzareei/review-ledger/issues/4) `--json` flag for `review-ledger brief probe`
 - [#6](https://github.com/javadzareei/review-ledger/issues/6) Configurable extra deny patterns for attachments
-- [#7](https://github.com/javadzareei/review-ledger/issues/7) Summary JSON for `review-ledger triage scan`
-- [#8](https://github.com/javadzareei/review-ledger/issues/8) Per-run token and cost caps
-- [#9](https://github.com/javadzareei/review-ledger/issues/9) Verify distribution archive contents in CI
-- [#16](https://github.com/javadzareei/review-ledger/issues/16) .gitignore misses common local files
-- [#17](https://github.com/javadzareei/review-ledger/issues/17) Remove dead same_as()
 - [#40](https://github.com/javadzareei/review-ledger/issues/40) Move CI off GitHub Actions that target the deprecated Node.js 20 (help wanted)
 
 ### Help wanted
 
 Larger tasks where outside help is especially welcome.
 
-- [#22](https://github.com/javadzareei/review-ledger/issues/22) SARIF output for triage results - pull request #38 open
+- [#2](https://github.com/javadzareei/review-ledger/issues/2) OpenAI-compatible provider adapter
+- [#3](https://github.com/javadzareei/review-ledger/issues/3) Anthropic Messages provider adapter
 - [#23](https://github.com/javadzareei/review-ledger/issues/23) Pull request commenter
 - [#24](https://github.com/javadzareei/review-ledger/issues/24) Blind cross-verification between models
-
-### Other planned improvements
-
-Accepted ideas and maintenance work that is not scheduled yet.
-
-- [#44](https://github.com/javadzareei/review-ledger/issues/44) Pin the PyPI publish action in release.yml to a commit SHA
+- [#61](https://github.com/javadzareei/review-ledger/issues/61) Add OpenAI-compatible and Anthropic providers
 
 <!-- status:end -->
 
